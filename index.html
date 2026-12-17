@@ -1904,7 +1904,6 @@
         const gastosVis = filtrarPorMes(filtrarPorVisao(estado.gastos), 'data');
         const rendasVis = filtrarPorMes(filtrarPorVisao(estado.rendas), 'data');
         const cartoesVis = filtrarPorVisao(estado.cartoes);
-        const comprasCartaoVis = filtrarPorMes(filtrarPorVisao(estado.comprasCartao), 'data');
         const dividasVis = filtrarPorVisao(estado.dividas);
         const compVis = filtrarPorMes(estado.compartilhadas, 'data');
         const totalCarteiras = carteirasVis.reduce(function (s, w) { return s + (Number(w.saldo) || 0); }, 0);
@@ -1915,10 +1914,10 @@
         const valorContasPendentes = contasPendentes.reduce(function (s, c) { return s + (Number(c.valor) || 0); }, 0);
         const totalGastos = gastosVis.reduce(function (s, g) { return s + (Number(g.valor) || 0); }, 0);
         const totalRendas = rendasVis.reduce(function (s, r) { return s + (Number(r.valor) || 0); }, 0);
+        const mesRefCartao = estado.mesVisao && estado.mesVisao !== 'todos' ? estado.mesVisao : mesAtualYM();
         const totalFaturasCartoes = cartoesVis.reduce(function (s, c) {
-          const compras = comprasCartaoVis.filter(function (x) { return x.cartaoId === c.id; });
-          const fatura = compras.reduce(function (sf, x) { return sf + (Number(x.valor) || 0) / Math.max(1, Number(x.parcelas) || 1); }, 0);
-          return s + fatura;
+          const resFat = obterResumoFaturaMes(c, mesRefCartao);
+          return s + (resFat.paga ? 0 : resFat.totalFatura);
         }, 0);
         const saldoRestanteDividas = dividasVis.reduce(function (s, d) { return s + (Number(d.valorRestante) || 0); }, 0);
         const totalCompartilhadas = compVis.reduce(function (s, item) { return s + (Number(item.valor) || 0); }, 0);
@@ -2356,10 +2355,12 @@
           estado.gastos.push({ id: novoId(), perfilId: p.id, descricao: desc, valor: val, categoria: cat, formaPagamento: forma, carteiraId: carteiraId, data: data, membro: membroVal });
           if (ehCred) {
             const cartaoId = document.getElementById('nl-cartao').value;
-            const parc = forma === 'Crédito parcelado' ? (parseInt(document.getElementById('nl-parc').value, 10) || 1) : 1;
+            const parc = forma === 'Crédito parcelado' ? Math.max(1, parseInt(document.getElementById('nl-parc').value, 10) || 1) : 1;
             if (cartaoId) {
               const compraId = novoId();
-              estado.comprasCartao.push({ id: compraId, perfilId: p.id, cartaoId: cartaoId, descricao: desc, valor: val, parcelas: parc, categoria: cat, data: data, membro: membroVal });
+              const cartaoObj = estado.cartoes.find(function (ct) { return ct.id === cartaoId; });
+              const compIni = cartaoObj ? calcularCompetenciaFaturaCompra(cartaoObj, data) : extrairYM(data);
+              estado.comprasCartao.push({ id: compraId, perfilId: p.id, cartaoId: cartaoId, descricao: desc, valor: val, parcelas: parc, categoria: cat, data: data, competenciaInicial: compIni, membro: membroVal });
               estado.gastos[estado.gastos.length - 1].compraCartaoId = compraId;
             }
           } else {
@@ -2368,14 +2369,17 @@
           persistirTudo();
           window.fecharModal('modal-geral');
           renderTudo();
-          mostrarToast('Gasto registrado!');
+          mostrarToast(ehCred ? 'Compra lançada na fatura do cartão!' : 'Gasto registrado!');
         } else {
           estado.contas.push({ id: novoId(), perfilId: p.id, descricao: desc, valor: val, categoria: cat, formaPagamento: forma, carteiraId: carteiraId, vencimento: data, paga: false, membro: membroVal });
           if (ehCred) {
             const cartaoId = document.getElementById('nl-cartao').value;
-            const parc = forma === 'Crédito parcelado' ? (parseInt(document.getElementById('nl-parc').value, 10) || 1) : 1;
+            const parc = forma === 'Crédito parcelado' ? Math.max(1, parseInt(document.getElementById('nl-parc').value, 10) || 1) : 1;
             if (cartaoId) {
-              estado.comprasCartao.push({ id: novoId(), perfilId: p.id, cartaoId: cartaoId, descricao: desc, valor: val, parcelas: parc, categoria: cat, data: hojeISO(), membro: membroVal });
+              const dataCompra = hojeISO();
+              const cartaoObj = estado.cartoes.find(function (ct) { return ct.id === cartaoId; });
+              const compIni = cartaoObj ? calcularCompetenciaFaturaCompra(cartaoObj, dataCompra) : extrairYM(dataCompra);
+              estado.comprasCartao.push({ id: novoId(), perfilId: p.id, cartaoId: cartaoId, descricao: desc, valor: val, parcelas: parc, categoria: cat, data: dataCompra, competenciaInicial: compIni, membro: membroVal });
             }
           }
           persistirTudo();
@@ -2477,10 +2481,12 @@
           } else if (item.compraCartaoId) {
             const compraSync = estado.comprasCartao.find(function (cp) { return cp.id === item.compraCartaoId; });
             if (compraSync) {
+              const cartaoSync = estado.cartoes.find(function (ct) { return ct.id === compraSync.cartaoId; });
               compraSync.descricao = desc;
               compraSync.valor = novoVal;
               compraSync.categoria = cat;
               compraSync.data = dt;
+              compraSync.competenciaInicial = cartaoSync ? calcularCompetenciaFaturaCompra(cartaoSync, dt) : extrairYM(dt);
               compraSync.membro = membroVal;
             }
           }
@@ -3138,11 +3144,61 @@
           temOverride: !!(override && (override.vencimento || override.fechamento))
         };
       }
-      function estadoFaturaCartao(cartao, comprasDoCartao, ymRef) {
-        const fatura = comprasDoCartao.reduce(function (s, x) {
-          return s + (Number(x.valor) || 0) / Math.max(1, Number(x.parcelas) || 1);
-        }, 0);
-        if (fatura <= 0) return { vencida: false, proxima: false };
+      function calcularCompetenciaFaturaCompra(cartao, dataCompraISO) {
+        const dt = String(dataCompraISO || hojeISO()).slice(0, 10);
+        const ymCompra = extrairYM(dt);
+        if (!cartao) return ymCompra;
+        const info = calcularDatasCartaoMes(cartao, ymCompra);
+        if (dt <= info.fechRealISO) {
+          return ymCompra;
+        }
+        return passoMes(ymCompra, 1);
+      }
+      function obterResumoFaturaMes(cartao, ymRef) {
+        const ym = (!ymRef || ymRef === 'todos') ? mesAtualYM() : ymRef;
+        const baseInicial = (cartao.faturasBaseMes && cartao.faturasBaseMes[ym] !== undefined)
+          ? (Number(cartao.faturasBaseMes[ym]) || 0)
+          : (ym === mesAtualYM() ? (Number(cartao.faturaAtualBase) || 0) : 0);
+        const comprasDoCartao = estado.comprasCartao.filter(function (x) { return x.cartaoId === cartao.id; });
+        const itens = [];
+        let totalCompras = 0;
+        comprasDoCartao.forEach(function (cp) {
+          const parcTotal = Math.max(1, parseInt(cp.parcelas, 10) || 1);
+          const compIni = cp.competenciaInicial || calcularCompetenciaFaturaCompra(cartao, cp.data || hojeISO());
+          const valParc = (Number(cp.valor) || 0) / parcTotal;
+          for (let k = 0; k < parcTotal; k++) {
+            const compParcela = passoMes(compIni, k);
+            if (compParcela === ym) {
+              totalCompras += valParc;
+              itens.push({
+                id: cp.id,
+                descricao: cp.descricao,
+                data: cp.data || '',
+                categoria: cp.categoria || 'Outros',
+                membro: cp.membro || '',
+                parcelaAtual: k + 1,
+                parcelaTotal: parcTotal,
+                valorParcela: valParc,
+                valorTotal: Number(cp.valor) || 0
+              });
+            }
+          }
+        });
+        const totalFatura = baseInicial + totalCompras;
+        const pagInfo = (cartao.faturasPagas && cartao.faturasPagas[ym]) ? cartao.faturasPagas[ym] : null;
+        return {
+          ym: ym,
+          baseInicial: baseInicial,
+          itens: itens,
+          totalCompras: totalCompras,
+          totalFatura: totalFatura,
+          paga: !!(pagInfo && pagInfo.paga),
+          pagamento: pagInfo
+        };
+      }
+      function estadoFaturaCartao(cartao, _comprasIgnorado, ymRef) {
+        const res = obterResumoFaturaMes(cartao, ymRef);
+        if (res.paga || res.totalFatura <= 0) return { vencida: false, proxima: false };
         const info = calcularDatasCartaoMes(cartao, ymRef);
         const diffDias = diasAteVencimento(info.vencRealISO);
         if (diffDias !== null && diffDias < 0) {
@@ -3161,12 +3217,11 @@
           return;
         }
         const lista = filtrarPorVisao(estado.cartoes);
-        const comprasVis = filtrarPorMes(filtrarPorVisao(estado.comprasCartao), 'data');
+        const mesRefCard = (estado.mesVisao && estado.mesVisao !== 'todos') ? estado.mesVisao : mesAtualYM();
         const cartoesAtrasados = [];
         const cartoesProximos = [];
         lista.forEach(function (c) {
-          const comprasC = comprasVis.filter(function (x) { return x.cartaoId === c.id; });
-          const st = estadoFaturaCartao(c, comprasC, estado.mesVisao);
+          const st = estadoFaturaCartao(c, null, mesRefCard);
           if (st.vencida) cartoesAtrasados.push(c);
           else if (st.proxima) cartoesProximos.push(c);
         });
@@ -3187,38 +3242,43 @@
           html += '<div class="super-card" style="text-align:center;padding:24px;"><div style="font-weight:800;">Nenhum cartão cadastrado</div><div style="font-size:12px;opacity:0.75;margin-top:4px;">Toque no botão + para cadastrar seu primeiro cartão.</div></div>';
         } else {
           lista.forEach(function (c) {
-            const compras = comprasVis.filter(function (x) { return x.cartaoId === c.id; });
-            const fatura = compras.reduce(function (s, x) { return s + (Number(x.valor) || 0) / Math.max(1, Number(x.parcelas) || 1); }, 0);
+            const resFat = obterResumoFaturaMes(c, mesRefCard);
+            const fatura = resFat.totalFatura;
             const disp = Math.max(0, (Number(c.limite) || 0) - fatura);
-            const info = calcularDatasCartaoMes(c, estado.mesVisao);
-            const stFat = estadoFaturaCartao(c, compras, estado.mesVisao);
+            const info = calcularDatasCartaoMes(c, mesRefCard);
+            const stFat = estadoFaturaCartao(c, null, mesRefCard);
             const estiloCard = stFat.vencida ? 'border-color:#ef4444;' : (stFat.proxima ? 'border-color:#eab308;' : '');
-            const tagFat = stFat.vencida
-              ? ' <span class="papel-pill" style="background:#fee2e2;color:#b91c1c;">VENCIDA</span>'
-              : (stFat.proxima ? ' <span class="papel-pill" style="background:#fef3c7;color:#b45309;">VENCE EM BREVE</span>' : '');
+            const tagFat = resFat.paga
+              ? ' <span class="papel-pill" style="background:#dcfce7;color:#166534;">PAGA</span>'
+              : (stFat.vencida
+                ? ' <span class="papel-pill" style="background:#fee2e2;color:#b91c1c;">VENCIDA</span>'
+                : (stFat.proxima ? ' <span class="papel-pill" style="background:#fef3c7;color:#b45309;">VENCE EM BREVE</span>' : ''));
             const seloVenc = info.vencOrigem === 'manual' ? ' (manual)' : (info.vencOrigem === 'util' ? ' (próx. dia útil)' : (info.vencOrigem === 'fixo' ? ' (fixo)' : ''));
             const seloFech = info.fechOrigem === 'manual' ? ' (manual)' : (info.fechOrigem === 'util' ? ' (dia útil ant.)' : (info.fechOrigem === 'fixo' ? ' (fixo)' : ''));
             const linhaBase = info.modoDatas === 'fixo'
               ? 'Regra: <strong>Datas fixas</strong> • fecha dia <strong>' + info.diaBaseFech + '</strong> • vence dia <strong>' + info.diaBaseVenc + '</strong>'
               : 'Data base: venc. dia <strong>' + info.diaBaseVenc + '</strong> • fecha <strong>' + info.diasAntes + 'd antes</strong>';
-            const comprasRecentesHTML = compras.length > 0
+            const baseFatHTML = resFat.baseInicial > 0
+              ? '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:3px 0;opacity:0.85;"><span>Fatura atual (valor base)</span><strong>' + fmtBRL(resFat.baseInicial) + '</strong></div>'
+              : '';
+            const comprasRecentesHTML = (resFat.itens.length > 0 || resFat.baseInicial > 0)
               ? '<div style="margin-top:10px;padding-top:8px;border-top:1px dashed rgba(148,163,184,0.28);">' +
-                compras.slice(0, 4).map(function (cp) {
-                  const parcNum = Math.max(1, Number(cp.parcelas) || 1);
-                  const valParc = (Number(cp.valor) || 0) / parcNum;
+                baseFatHTML +
+                resFat.itens.slice(0, 4).map(function (it) {
                   return '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:3px 0;">' +
-                    '<span>' + esc(cp.descricao) + (parcNum > 1 ? ' (' + parcNum + 'x)' : '') + (cp.membro ? ' • 👤 ' + esc(cp.membro) : '') + '</span>' +
-                    '<strong>' + fmtBRL(valParc) + '</strong></div>';
+                    '<span>' + esc(it.descricao) + (it.parcelaTotal > 1 ? ' (' + it.parcelaAtual + '/' + it.parcelaTotal + ')' : '') + (it.membro ? ' • 👤 ' + esc(it.membro) : '') + '</span>' +
+                    '<strong>' + fmtBRL(it.valorParcela) + '</strong></div>';
                 }).join('') +
+                (resFat.itens.length > 4 ? '<div style="font-size:11px;opacity:0.7;margin-top:2px;">+ ' + (resFat.itens.length - 4) + ' item(ns) no extrato</div>' : '') +
                 '</div>'
               : '';
             html += '<div class="super-card" style="' + estiloCard + '">' +
               '<div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
-              '<div><div style="font-size:16px;font-weight:800;">' + (stFat.vencida ? '🚨 ' : (stFat.proxima ? '⚠️ ' : '💳 ')) + esc(c.nome) + tagFat + '</div>' +
+              '<div><div style="font-size:16px;font-weight:800;">' + (resFat.paga ? '✅ ' : (stFat.vencida ? '🚨 ' : (stFat.proxima ? '⚠️ ' : '💳 '))) + esc(c.nome) + tagFat + '</div>' +
               '<div style="font-size:11px;opacity:0.75;margin-top:2px;">' + linhaBase + '</div>' +
               '<div style="font-size:11px;margin-top:3px;">Data real (' + esc(formatarRotuloMes(info.ym)) + '): fecha <strong>' + formatarDataBR(info.fechRealISO) + '</strong>' + seloFech + ' • vence <strong>' + formatarDataBR(info.vencRealISO) + '</strong>' + seloVenc + '</div>' +
               '<div style="font-size:11px;font-weight:800;color:#10b981;margin-top:3px;">✨ Melhor dia de compra: ' + formatarDataBR(info.melhorCompraISO) + '</div></div>' +
-              '<div style="text-align:right;flex-shrink:0;"><div style="font-size:10px;font-weight:800;opacity:0.7;">' + (estado.mesVisao === 'todos' ? 'TOTAL NO PERÍODO' : 'FATURA ' + esc(formatarRotuloMes(estado.mesVisao))) + '</div><div style="font-weight:900;font-size:16px;color:var(--acento-texto);">' + fmtBRL(fatura) + '</div>' +
+              '<div style="text-align:right;flex-shrink:0;"><div style="font-size:10px;font-weight:800;opacity:0.7;">FATURA ' + esc(formatarRotuloMes(mesRefCard)) + '</div><div style="font-weight:900;font-size:16px;color:var(--acento-texto);">' + fmtBRL(fatura) + '</div>' +
               '<div style="margin-top:2px;"><button type="button" class="btn-icone-discreto" title="Editar cartão" onclick="window.abrirEditarCartao(\'' + c.id + '\')">✏️</button><button type="button" class="btn-icone-discreto" title="Excluir cartão" onclick="window.excluirCartao(\'' + c.id + '\')">🗑️</button></div></div>' +
               '</div>' +
               '<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:10px;padding:8px 10px;border-radius:12px;background:var(--acento-suave);">' +
@@ -3226,7 +3286,15 @@
               '<span style="opacity:0.75;">Total: ' + fmtBRL(c.limite) + '</span>' +
               '</div>' +
               comprasRecentesHTML +
-              '<div style="display:flex;gap:8px;margin-top:10px;">' +
+              '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">' +
+              '<button type="button" class="btn-acao-secundario" style="margin-top:0;flex:1;padding:9px;font-size:12px;" onclick="window.abrirExtratoCartao(\'' + c.id + '\',\'' + info.ym + '\')">📄 Extrato</button>' +
+              (!resFat.paga && fatura > 0
+                ? '<button type="button" class="btn-acao-primario" style="margin-top:0;flex:1;padding:9px;font-size:12px;" onclick="window.abrirPagarFaturaCartao(\'' + c.id + '\',\'' + info.ym + '\')">Pagar fatura</button>'
+                : (resFat.paga
+                  ? '<button type="button" class="btn-acao-secundario" style="margin-top:0;flex:1;padding:9px;font-size:12px;color:#10b981;border-color:#86efac;" onclick="window.desfazerPagamentoFatura(\'' + c.id + '\',\'' + info.ym + '\')">✅ Paga (Desfazer)</button>'
+                  : '')) +
+              '</div>' +
+              '<div style="display:flex;gap:8px;margin-top:8px;">' +
               '<button type="button" class="btn-acao-secundario" style="margin-top:0;flex:1;padding:9px;font-size:12px;" onclick="window.abrirAjusteDatasCartaoMes(\'' + c.id + '\',\'' + info.ym + '\')">📅 Ajustar datas deste mês</button>' +
               '</div>' +
               '</div>';
@@ -3234,6 +3302,127 @@
         }
         sec.innerHTML = html;
       }
+      window.abrirExtratoCartao = function (cartaoId, ymRef) {
+        const c = estado.cartoes.find(function (x) { return x.id === cartaoId; });
+        if (!c) return;
+        const ym = (ymRef && ymRef !== 'todos') ? ymRef : mesAtualYM();
+        const res = obterResumoFaturaMes(c, ym);
+        const info = calcularDatasCartaoMes(c, ym);
+        const prevYm = passoMes(ym, -1);
+        const nextYm = passoMes(ym, 1);
+        let corpo = '<div class="barra-mes-setas" style="margin-bottom:10px;">' +
+          '<button type="button" class="btn-seta-mes" onclick="window.abrirExtratoCartao(\'' + c.id + '\',\'' + prevYm + '\')">‹</button>' +
+          '<div style="text-align:center;"><div style="font-size:10px;font-weight:800;opacity:0.7;">FATURA</div><div style="font-size:14px;font-weight:900;color:var(--acento-texto);">' + esc(formatarRotuloMes(ym)) + '</div></div>' +
+          '<button type="button" class="btn-seta-mes" onclick="window.abrirExtratoCartao(\'' + c.id + '\',\'' + nextYm + '\')">›</button>' +
+          '</div>' +
+          '<div class="super-card" style="padding:12px;margin-bottom:10px;">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+          '<div><div style="font-size:11px;font-weight:800;opacity:0.7;">TOTAL DA FATURA</div><div style="font-size:22px;font-weight:900;color:var(--acento-texto);">' + fmtBRL(res.totalFatura) + '</div></div>' +
+          '<span class="papel-pill" style="' + (res.paga ? 'background:#dcfce7;color:#166534;' : '') + '">' + (res.paga ? 'PAGA' : 'EM ABERTO') + '</span>' +
+          '</div>' +
+          '<div style="font-size:11px;opacity:0.78;margin-top:4px;">Fecha: <strong>' + formatarDataBR(info.fechRealISO) + '</strong> • Vence: <strong>' + formatarDataBR(info.vencRealISO) + '</strong></div>' +
+          (res.baseInicial > 0 ? '<div style="font-size:12px;margin-top:6px;">Valor base informado: <strong>' + fmtBRL(res.baseInicial) + '</strong> • Compras no mês: <strong>' + fmtBRL(res.totalCompras) + '</strong></div>' : '') +
+          '</div>';
+        if (res.itens.length === 0 && res.baseInicial <= 0) {
+          corpo += '<div style="text-align:center;padding:18px;font-size:13px;opacity:0.75;">Nenhum lançamento nesta fatura.</div>';
+        } else {
+          if (res.baseInicial > 0) {
+            corpo += '<div class="resumo-breakdown-item">' +
+              '<div><div style="font-weight:800;font-size:13px;">📌 Fatura atual (valor base)</div><div style="font-size:11px;opacity:0.7;">Saldo inicial da fatura</div></div>' +
+              '<strong>' + fmtBRL(res.baseInicial) + '</strong></div>';
+          }
+          res.itens.forEach(function (it) {
+            corpo += '<div class="resumo-breakdown-item">' +
+              '<div style="min-width:0;flex:1;padding-right:8px;">' +
+              '<div style="font-weight:800;font-size:13px;">' + esc(it.descricao) + (it.parcelaTotal > 1 ? ' <span style="opacity:0.7;font-size:11px;">(' + it.parcelaAtual + '/' + it.parcelaTotal + ')</span>' : '') + '</div>' +
+              '<div style="font-size:11px;opacity:0.72;">' + formatarDataBR(it.data) + ' • ' + esc(it.categoria) + (it.membro ? ' • 👤 ' + esc(it.membro) : '') + '</div>' +
+              '</div>' +
+              '<div style="text-align:right;flex-shrink:0;"><strong>' + fmtBRL(it.valorParcela) + '</strong></div>' +
+              '</div>';
+          });
+        }
+        if (!res.paga && res.totalFatura > 0) {
+          corpo += '<button type="button" class="btn-acao-primario" onclick="window.abrirPagarFaturaCartao(\'' + c.id + '\',\'' + ym + '\')">Pagar fatura (' + fmtBRL(res.totalFatura) + ')</button>';
+        }
+        document.getElementById('modal-geral-titulo').textContent = '📄 Extrato • ' + c.nome;
+        document.getElementById('modal-geral-corpo').innerHTML = corpo;
+        window.abrirModal('modal-geral');
+      };
+      window.abrirPagarFaturaCartao = function (cartaoId, ymRef) {
+        const c = estado.cartoes.find(function (x) { return x.id === cartaoId; });
+        if (!c) return;
+        const ym = (ymRef && ymRef !== 'todos') ? ymRef : mesAtualYM();
+        const res = obterResumoFaturaMes(c, ym);
+        const carteiras = estado.carteiras.filter(function (w) { return w.perfilId === c.perfilId; });
+        const listaContas = carteiras.length > 0 ? carteiras : estado.carteiras;
+        if (listaContas.length === 0) {
+          mostrarToast('Crie uma conta/carteira antes de pagar a fatura.');
+          return;
+        }
+        const opContas = listaContas.map(function (w) {
+          return '<option value="' + w.id + '">' + esc(w.nome) + ' (' + fmtBRL(w.saldo) + ')</option>';
+        }).join('');
+        document.getElementById('modal-geral-titulo').textContent = '💳 Pagar Fatura • ' + c.nome;
+        document.getElementById('modal-geral-corpo').innerHTML =
+          '<div style="font-size:12px;opacity:0.8;margin-bottom:8px;">Fatura de <strong>' + esc(formatarRotuloMes(ym)) + '</strong>. Ao confirmar, o valor será debitado do saldo da conta escolhida.</div>' +
+          '<label class="campo-lbl">Valor a pagar (R$)</label><input type="number" id="pfc-valor" class="campo-input" step="0.01" value="' + res.totalFatura.toFixed(2) + '" />' +
+          '<label class="campo-lbl">Pagar com qual conta?</label><select id="pfc-carteira" class="campo-select">' + opContas + '</select>' +
+          '<label class="campo-lbl">Data do pagamento</label><input type="date" id="pfc-data" class="campo-input" value="' + hojeISO() + '" />' +
+          '<button type="button" class="btn-acao-primario" onclick="window.confirmarPagamentoFaturaCartao(\'' + c.id + '\',\'' + ym + '\')">Confirmar Pagamento</button>';
+        window.abrirModal('modal-geral');
+      };
+      window.confirmarPagamentoFaturaCartao = function (cartaoId, ym) {
+        const c = estado.cartoes.find(function (x) { return x.id === cartaoId; });
+        if (!c) return;
+        const val = parseFloat((document.getElementById('pfc-valor') || {}).value) || 0;
+        const carteiraId = (document.getElementById('pfc-carteira') || {}).value || '';
+        const dataPag = (document.getElementById('pfc-data') || {}).value || hojeISO();
+        if (val <= 0) { mostrarToast('Informe um valor válido'); return; }
+        if (!carteiraId) { mostrarToast('Selecione uma conta'); return; }
+        const w = estado.carteiras.find(function (x) { return x.id === carteiraId; });
+        if (!w) { mostrarToast('Conta não encontrada'); return; }
+        ajustarSaldoCarteira(w.perfilId, -val, w.id);
+        const gastoId = novoId();
+        estado.gastos.push({
+          id: gastoId,
+          perfilId: c.perfilId,
+          descricao: 'Pagamento fatura ' + c.nome + ' (' + formatarRotuloMes(ym) + ')',
+          valor: val,
+          categoria: 'Outros',
+          formaPagamento: 'Pagamento de fatura',
+          carteiraId: w.id,
+          data: dataPag,
+          membro: obterMembroPadrao(c.perfilId)
+        });
+        if (!c.faturasPagas || typeof c.faturasPagas !== 'object') c.faturasPagas = {};
+        c.faturasPagas[ym] = { paga: true, valor: val, carteiraId: w.id, data: dataPag, gastoId: gastoId };
+        persistirTudo();
+        window.fecharModal('modal-geral');
+        renderTudo();
+        mostrarToast('Fatura paga! Valor debitado de ' + w.nome + '.');
+      };
+      window.desfazerPagamentoFatura = function (cartaoId, ym) {
+        const c = estado.cartoes.find(function (x) { return x.id === cartaoId; });
+        if (!c || !c.faturasPagas || !c.faturasPagas[ym]) return;
+        const pag = c.faturasPagas[ym];
+        window.confirmarExclusaoApp(
+          'Desfazer o pagamento da fatura de ' + formatarRotuloMes(ym) + ' (' + fmtBRL(pag.valor) + ')? O valor voltará para o saldo da conta.',
+          function () {
+            const w = estado.carteiras.find(function (x) { return x.id === pag.carteiraId; });
+            if (w) ajustarSaldoCarteira(w.perfilId, Number(pag.valor) || 0, w.id);
+            if (pag.gastoId) {
+              const idxG = estado.gastos.findIndex(function (g) { return g.id === pag.gastoId; });
+              if (idxG !== -1) estado.gastos.splice(idxG, 1);
+            }
+            delete c.faturasPagas[ym];
+            persistirTudo();
+            renderTudo();
+            mostrarToast('Pagamento desfeito e saldo estornado!');
+          },
+          'Desfazer pagamento',
+          'Desfazer'
+        );
+      };
       window.abrirAjusteDatasCartaoMes = function (cartaoId, ym) {
         const c = estado.cartoes.find(function (x) { return x.id === cartaoId; });
         if (!c) return;
@@ -3286,10 +3475,15 @@
         const modoAtual = c.modoDatas === 'fixo' ? 'fixo' : 'automatico';
         const diasAntes = Math.min(12, Math.max(4, parseInt(c.diasAntesFechamento, 10) || 7));
         const fechPadrao = Math.min(31, Math.max(1, parseInt(c.fechamento, 10) || Math.max(1, (parseInt(c.vencimento, 10) || 12) - diasAntes)));
+        const mesRef = (estado.mesVisao && estado.mesVisao !== 'todos') ? estado.mesVisao : mesAtualYM();
+        const fatBaseAtual = (c.faturasBaseMes && c.faturasBaseMes[mesRef] !== undefined)
+          ? (Number(c.faturasBaseMes[mesRef]) || 0)
+          : (mesRef === mesAtualYM() ? (Number(c.faturaAtualBase) || 0) : 0);
         document.getElementById('modal-geral-titulo').textContent = '✏️ Editar Cartão';
         document.getElementById('modal-geral-corpo').innerHTML =
           '<label class="campo-lbl">Nome do cartão</label><input type="text" id="ecar-nome" class="campo-input" value="' + esc(c.nome) + '" />' +
           '<label class="campo-lbl">Limite (R$)</label><input type="number" id="ecar-lim" class="campo-input" step="0.01" value="' + (Number(c.limite) || 0) + '" />' +
+          '<label class="campo-lbl">Valor da fatura atual (' + esc(formatarRotuloMes(mesRef)) + ') (R$)</label><input type="number" id="ecar-fat-base" class="campo-input" step="0.01" value="' + fatBaseAtual.toFixed(2) + '" />' +
           '<label class="campo-lbl">Tipo de regra das datas</label>' +
           '<select id="ecar-modo" class="campo-select" onchange="window.toggleModoDatasCartao(\'ecar\')">' +
           '<option value="automatico" ' + (modoAtual === 'automatico' ? 'selected' : '') + '>Datas automáticas (ajusta conforme o mês)</option>' +
@@ -3309,17 +3503,23 @@
         const c = estado.cartoes.find(function (x) { return x.id === id; });
         if (!c) return;
         const nome = (document.getElementById('ecar-nome').value || '').trim();
+        const lim = parseFloat(document.getElementById('ecar-lim').value) || 0;
+        const fatBase = parseFloat((document.getElementById('ecar-fat-base') || {}).value) || 0;
+        const modo = (document.getElementById('ecar-modo') || {}).value === 'fixo' ? 'fixo' : 'automatico';
+        const venc = Math.min(31, Math.max(1, parseInt(document.getElementById('ecar-venc').value, 10) || 12));
+        const diasAntes = Math.min(12, Math.max(4, parseInt((document.getElementById('ecar-dias-antes') || {}).value, 10) || 7));
+        const fech = Math.min(31, Math.max(1, parseInt((document.getElementById('ecar-fech') || {}).value, 10) || Math.max(1, venc - diasAntes)));
+        const mesRef = (estado.mesVisao && estado.mesVisao !== 'todos') ? estado.mesVisao : mesAtualYM();
         if (!nome) { mostrarToast('Digite o nome do cartão'); return; }
-        const modoDatas = ((document.getElementById('ecar-modo') || {}).value === 'fixo') ? 'fixo' : 'automatico';
         c.nome = nome;
-        c.limite = parseFloat(document.getElementById('ecar-lim').value) || 0;
-        c.modoDatas = modoDatas;
-        c.vencimento = Math.min(31, Math.max(1, parseInt(document.getElementById('ecar-venc').value, 10) || 12));
-        if (modoDatas === 'fixo') {
-          c.fechamento = Math.min(31, Math.max(1, parseInt((document.getElementById('ecar-fech') || {}).value, 10) || 5));
-        } else {
-          c.diasAntesFechamento = Math.min(12, Math.max(4, parseInt((document.getElementById('ecar-dias-antes') || {}).value, 10) || 7));
-        }
+        c.limite = lim;
+        c.modoDatas = modo;
+        c.vencimento = venc;
+        c.diasAntesFechamento = diasAntes;
+        c.fechamento = modo === 'fixo' ? fech : Math.max(1, venc - diasAntes);
+        if (!c.faturasBaseMes || typeof c.faturasBaseMes !== 'object') c.faturasBaseMes = {};
+        c.faturasBaseMes[mesRef] = fatBase;
+        if (mesRef === mesAtualYM()) c.faturaAtualBase = fatBase;
         persistirTudo();
         window.fecharModal('modal-geral');
         renderTudo();
@@ -3336,7 +3536,6 @@
             if (idxAtual === -1) return;
             estado.cartoes.splice(idxAtual, 1);
             persistirTudo();
-            window.fecharModal('modal-geral');
             renderTudo();
             mostrarToast('Cartão excluído!');
           },
@@ -3346,10 +3545,12 @@
       };
       window.abrirModalNovoCartao = function () {
         if (!obterPerfilAtivo()) { window.abrirNovoPerfil(); return; }
+        const mesRef = (estado.mesVisao && estado.mesVisao !== 'todos') ? estado.mesVisao : mesAtualYM();
         document.getElementById('modal-geral-titulo').textContent = '💳 Novo Cartão';
         document.getElementById('modal-geral-corpo').innerHTML =
           '<label class="campo-lbl">Nome do cartão</label><input type="text" id="ncar-nome" class="campo-input" placeholder="Ex: Nubank, Inter..." />' +
-          '<label class="campo-lbl">Limite (R$)</label><input type="number" id="ncar-lim" class="campo-input" step="0.01" value="2000" />' +
+          '<label class="campo-lbl">Limite (R$)</label><input type="number" id="ncar-lim" class="campo-input" step="0.01" placeholder="2000,00" />' +
+          '<label class="campo-lbl">Valor da fatura atual (' + esc(formatarRotuloMes(mesRef)) + ') (R$)</label><input type="number" id="ncar-fat-base" class="campo-input" step="0.01" value="0" placeholder="0,00" />' +
           '<label class="campo-lbl">Tipo de regra das datas</label>' +
           '<select id="ncar-modo" class="campo-select" onchange="window.toggleModoDatasCartao(\'ncar\')">' +
           '<option value="automatico" selected>Datas automáticas (ajusta conforme o mês)</option>' +
@@ -3370,527 +3571,584 @@
         if (!p) { window.abrirNovoPerfil(); return; }
         const nome = (document.getElementById('ncar-nome').value || '').trim();
         const lim = parseFloat(document.getElementById('ncar-lim').value) || 0;
-        const modoDatas = ((document.getElementById('ncar-modo') || {}).value === 'fixo') ? 'fixo' : 'automatico';
+        const fatBase = parseFloat((document.getElementById('ncar-fat-base') || {}).value) || 0;
+        const modo = (document.getElementById('ncar-modo') || {}).value === 'fixo' ? 'fixo' : 'automatico';
         const venc = Math.min(31, Math.max(1, parseInt(document.getElementById('ncar-venc').value, 10) || 12));
-        const fech = Math.min(31, Math.max(1, parseInt((document.getElementById('ncar-fech') || {}).value, 10) || 5));
         const diasAntes = Math.min(12, Math.max(4, parseInt((document.getElementById('ncar-dias-antes') || {}).value, 10) || 7));
+        const fech = Math.min(31, Math.max(1, parseInt((document.getElementById('ncar-fech') || {}).value, 10) || Math.max(1, venc - diasAntes)));
+        const mesRef = (estado.mesVisao && estado.mesVisao !== 'todos') ? estado.mesVisao : mesAtualYM();
         if (!nome) { mostrarToast('Digite o nome do cartão'); return; }
-        estado.cartoes.push({ id: novoId(), perfilId: p.id, nome: nome, limite: lim, modoDatas: modoDatas, vencimento: venc, fechamento: fech, diasAntesFechamento: diasAntes, ajustesMes: {} });
+        const faturasBaseMes = {};
+        if (fatBase > 0) faturasBaseMes[mesRef] = fatBase;
+        estado.cartoes.push({
+          id: novoId(),
+          perfilId: p.id,
+          nome: nome,
+          limite: lim,
+          faturaAtualBase: mesRef === mesAtualYM() ? fatBase : 0,
+          faturasBaseMes: faturasBaseMes,
+          faturasPagas: {},
+          modoDatas: modo,
+          vencimento: venc,
+          diasAntesFechamento: diasAntes,
+          fechamento: modo === 'fixo' ? fech : Math.max(1, venc - diasAntes),
+          ajustesMes: {}
+        });
         persistirTudo();
         window.fecharModal('modal-geral');
         renderTudo();
-        mostrarToast('Cartão salvo!');
+        mostrarToast('Cartão adicionado!');
       };
-      window.abrirNovaCompraCartao = function (cartaoId) {
-        const p = obterPerfilAtivo();
-        const cats = (estado.categorias.despesas || []).map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '</option>'; }).join('');
-        document.getElementById('modal-geral-titulo').textContent = 'Lançar no Cartão';
+      window.abrirCompraCartao = function (cartaoId) {
+        document.getElementById('modal-geral-titulo').textContent = 'Nova Compra no Cartão';
         document.getElementById('modal-geral-corpo').innerHTML =
-          '<label class="campo-lbl">Descrição</label><input type="text" id="ccar-desc" class="campo-input" placeholder="Ex: Farmácia, Uber..." />' +
-          '<label class="campo-lbl">Valor total (R$)</label><input type="number" id="ccar-val" class="campo-input" step="0.01" />' +
-          '<label class="campo-lbl">Membro / Responsável (opcional)</label><input type="text" id="ccar-membro" class="campo-input" value="' + esc((p && p.nome) || '') + '" placeholder="Ex: ' + esc((p && p.nome) || 'Responsável') + '" />' +
-          '<label class="campo-lbl">Categoria</label><select id="ccar-cat" class="campo-select">' + cats + '</select>' +
-          '<label class="campo-lbl">Parcelas</label><input type="number" id="ccar-parc" class="campo-input" min="1" value="1" />' +
-          '<button type="button" class="btn-acao-primario" onclick="window.salvarCompraCartao(\'' + cartaoId + '\')">Lançar</button>';
+          '<label class="campo-lbl">Descrição</label><input type="text" id="ccart-desc" class="campo-input" placeholder="Ex: Farmácia, Supermercado..." />' +
+          '<label class="campo-lbl">Valor total (R$)</label><input type="number" id="ccart-val" class="campo-input" step="0.01" placeholder="0,00" />' +
+          '<label class="campo-lbl">Data da compra</label><input type="date" id="ccart-data" class="campo-input" value="' + hojeISO() + '" />' +
+          '<label class="campo-lbl">Parcelas</label><input type="number" id="ccart-parc" class="campo-input" min="1" value="1" />' +
+          '<button type="button" class="btn-acao-primario" onclick="window.salvarCompraCartao(\'' + cartaoId + '\')">Lançar na Fatura</button>';
         window.abrirModal('modal-geral');
       };
       window.salvarCompraCartao = function (cartaoId) {
         const p = obterPerfilAtivo();
         if (!p) { window.abrirNovoPerfil(); return; }
-        const desc = (document.getElementById('ccar-desc').value || '').trim();
-        const val = parseFloat(document.getElementById('ccar-val').value) || 0;
-        const membroVal = ((document.getElementById('ccar-membro') || {}).value || '').trim();
-        const cat = document.getElementById('ccar-cat').value;
-        const parc = parseInt(document.getElementById('ccar-parc').value, 10) || 1;
+        const desc = (document.getElementById('ccart-desc').value || '').trim();
+        const val = parseFloat(document.getElementById('ccart-val').value) || 0;
+        const dataCompra = (document.getElementById('ccart-data') || {}).value || hojeISO();
+        const parc = Math.max(1, parseInt(document.getElementById('ccart-parc').value, 10) || 1);
         if (!desc || val <= 0) { mostrarToast('Preencha descrição e valor'); return; }
-        estado.comprasCartao.push({ id: novoId(), perfilId: p.id, cartaoId: cartaoId, descricao: desc, valor: val, parcelas: parc, categoria: cat, data: hojeISO(), membro: membroVal });
-        estado.gastos.push({ id: novoId(), perfilId: p.id, descricao: desc, valor: val, categoria: cat, formaPagamento: parc > 1 ? 'Crédito parcelado' : 'Crédito à vista', data: hojeISO(), membro: membroVal });
+        const cartaoObj = estado.cartoes.find(function (ct) { return ct.id === cartaoId; });
+        const compIni = cartaoObj ? calcularCompetenciaFaturaCompra(cartaoObj, dataCompra) : extrairYM(dataCompra);
+        estado.comprasCartao.push({
+          id: novoId(), perfilId: p.id, cartaoId: cartaoId,
+          descricao: desc, valor: val, parcelas: parc, categoria: 'Outros', data: dataCompra, competenciaInicial: compIni
+        });
         persistirTudo();
         window.fecharModal('modal-geral');
         renderTudo();
-        mostrarToast('Compra lançada na fatura!');
+        mostrarToast('Compra adicionada na fatura!');
       };
-      /* ==================== 6. DÍVIDAS + CALCULADORA AVANÇADA ==================== */
+      /* ==================== 6. DÍVIDAS ==================== */
       function renderDividas() {
         const sec = document.getElementById('painel-dividas');
         if (!sec) return;
+        if (!obterPerfilAtivo()) {
+          sec.innerHTML = estadoVazioPerfisHTML('LIVRE DAS DÍVIDAS', 'Crie seu primeiro perfil para organizar acordos e acompanhar quitações.');
+          return;
+        }
         const lista = filtrarPorVisao(estado.dividas);
+        const totalRestante = lista.reduce(function (s, d) { return s + (Number(d.valorRestante) || 0); }, 0);
         let html = '<div class="aba-cabecalho">' +
-          '<div class="aba-kicker"><span>✦</span><span>MINHAS DÍVIDAS</span></div>' +
-          '<h1 class="aba-titulo-grande">Plano claro para<span class="aba-titulo-destaque">quitar tudo</span></h1>' +
+          '<div class="aba-kicker"><span>✦</span><span>LIVRE DAS DÍVIDAS</span></div>' +
+          '<h1 class="aba-titulo-grande">Um passo de cada vez,<span class="aba-titulo-destaque">sem culpa</span></h1>' +
           '</div>' +
           '<div class="super-card">' +
-          '<div style="font-weight:800;margin-bottom:8px;">🧮 Simulador de Empréstimo e Amortização</div>' +
-          '<label class="campo-lbl">Valor do empréstimo / saldo devedor (R$)</label>' +
-          '<input type="number" id="sim-div-valor" class="campo-input" step="0.01" placeholder="10000,00" oninput="window.calcularSimuladorDivida()" />' +
-          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
-          '<div><label class="campo-lbl">Sistema</label><select id="sim-div-sis" class="campo-select" onchange="window.calcularSimuladorDivida()"><option value="price">Price (parcelas fixas)</option><option value="sac">SAC (parcelas decrescentes)</option><option value="comparar">Não sei (Comparar Price x SAC)</option></select></div>' +
-          '<div><label class="campo-lbl">Prazo (meses)</label><input type="number" id="sim-div-prazo" class="campo-input" min="1" value="24" oninput="window.calcularSimuladorDivida()" /></div>' +
-          '</div>' +
-          '<label class="campo-lbl">Como informar os juros?</label>' +
-          '<select id="sim-div-modo-juros" class="campo-select" onchange="window.toggleModoJurosDivida()">' +
-          '<option value="mensal">Sei a taxa mensal (% a.m.)</option>' +
-          '<option value="anual">Sei a taxa anual (% a.a.)</option>' +
-          '<option value="parcela">Não sei os juros (calcular pela parcela)</option>' +
-          '</select>' +
-          '<div id="sim-div-box-taxa"><label class="campo-lbl">Taxa de juros (%)</label><input type="number" id="sim-div-taxa" class="campo-input" step="0.01" value="2.5" oninput="window.calcularSimuladorDivida()" /></div>' +
-          '<div id="sim-div-box-parcela" style="display:none;"><label class="campo-lbl">Valor da parcela atual (R$)</label><input type="number" id="sim-div-parc-atual" class="campo-input" step="0.01" placeholder="550,00" oninput="window.calcularSimuladorDivida()" /></div>' +
-          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
-          '<div><label class="campo-lbl">Amortização extra (R$)</label><input type="number" id="sim-div-extra" class="campo-input" step="0.01" value="0" oninput="window.calcularSimuladorDivida()" /></div>' +
-          '<div><label class="campo-lbl">Frequência extra</label><select id="sim-div-freq" class="campo-select" onchange="window.calcularSimuladorDivida()"><option value="mensal">Todo mês</option><option value="unica">Pagamento único</option></select></div>' +
-          '</div>' +
-          '<div id="sim-div-resultado" style="margin-top:12px;"></div>' +
+          '<div style="font-size:11px;font-weight:800;opacity:0.7;">SALDO RESTANTE TOTAL</div>' +
+          '<div style="font-size:24px;font-weight:900;color:#ef4444;">' + fmtBRL(totalRestante) + '</div>' +
           '</div>';
         if (lista.length === 0) {
-          html += '<div class="super-card" style="text-align:center;padding:24px;"><div style="font-weight:800;">Nenhuma dívida cadastrada</div></div>';
+          html += '<div class="super-card" style="text-align:center;padding:24px;"><div style="font-weight:800;">Nenhuma dívida registrada 🎉</div><div style="font-size:12px;opacity:0.75;margin-top:4px;">Se precisar organizar algum acordo, toque no +.</div></div>';
         } else {
           lista.forEach(function (d) {
+            const total = Math.max(1, Number(d.valorTotal) || 1);
+            const pago = Math.max(0, total - (Number(d.valorRestante) || 0));
+            const pct = Math.min(100, (pago / total) * 100);
             html += '<div class="super-card">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-              '<div><div style="font-weight:800;font-size:15px;">🆘 ' + esc(d.nome) + '</div>' +
-              '<div style="font-size:12px;opacity:0.75;">Restante: <strong>' + fmtBRL(d.valorRestante) + '</strong> • Parcela: ' + fmtBRL(d.valorParcela) + '</div></div>' +
-              '<button type="button" onclick="window.pagarParcelaDivida(\'' + d.id + '\')" style="background:#10b981;color:#fff;border:none;border-radius:10px;padding:7px 12px;font-size:12px;font-weight:800;cursor:pointer;">Pagar 1 parcela</button>' +
-              '</div></div>';
+              '<div><div style="font-size:16px;font-weight:800;">🆘 ' + esc(d.credor) + '</div>' +
+              '<div style="font-size:12px;opacity:0.75;">Falta: <strong>' + fmtBRL(d.valorRestante) + '</strong> de ' + fmtBRL(d.valorTotal) + '</div></div>' +
+              '<div style="display:flex;align-items:center;gap:6px;">' +
+              '<span class="papel-pill">' + pct.toFixed(0) + '% pago</span>' +
+              '<button type="button" class="btn-icone-discreto" title="Editar" onclick="window.abrirEditarDivida(\'' + d.id + '\')">✏️</button>' +
+              '<button type="button" class="btn-icone-discreto" title="Excluir" onclick="window.excluirDivida(\'' + d.id + '\')">🗑️</button>' +
+              '</div></div>' +
+              '<div class="barra-meta-unica"><div class="barra-meta-fill concluida" style="width:' + pct + '%;"></div></div>' +
+              '<button type="button" class="btn-acao-primario" style="margin-top:10px;padding:9px;font-size:12px;" onclick="window.abaterDivida(\'' + d.id + '\')">Registrar Pagamento / Acordo</button>' +
+              '</div>';
           });
         }
         sec.innerHTML = html;
       }
-      window.toggleModoJurosDivida = function () {
-        const modo = document.getElementById('sim-div-modo-juros').value;
-        document.getElementById('sim-div-box-taxa').style.display = modo === 'parcela' ? 'none' : 'block';
-        document.getElementById('sim-div-box-parcela').style.display = modo === 'parcela' ? 'block' : 'none';
-        window.calcularSimuladorDivida();
-      };
-      function descobrirTaxaMensalPorParcela(pv, n, pmt) {
-        if (pv <= 0 || n <= 0 || pmt <= pv / n) return 0;
-        let low = 0.00001;
-        let high = 0.5;
-        for (let iter = 0; iter < 40; iter++) {
-          const mid = (low + high) / 2;
-          const calc = pv * (mid * Math.pow(1 + mid, n)) / (Math.pow(1 + mid, n) - 1);
-          if (calc > pmt) high = mid;
-          else low = mid;
-        }
-        return (low + high) / 2;
-      }
-      function simularSistemaDivida(pv, i, n, sis, extra, freq) {
-        let saldo = pv;
-        let totalPago = 0;
-        let totalJuros = 0;
-        let meses = 0;
-        let primeiraParc = 0;
-        let ultimaParc = 0;
-        const amortSac = pv / n;
-        const pmtPrice = i > 0 ? pv * (i * Math.pow(1 + i, n)) / (Math.pow(1 + i, n) - 1) : pv / n;
-        while (saldo > 0.01 && meses < n * 2) {
-          meses++;
-          const jurosMes = saldo * i;
-          let parc = sis === 'sac' ? (amortSac + jurosMes) : pmtPrice;
-          if (parc > saldo + jurosMes) parc = saldo + jurosMes;
-          if (meses === 1) primeiraParc = parc;
-          ultimaParc = parc;
-          let amort = parc - jurosMes;
-          saldo = Math.max(0, saldo - amort);
-          totalPago += parc;
-          totalJuros += jurosMes;
-          if (extra > 0 && (freq === 'mensal' || (freq === 'unica' && meses === 1))) {
-            const abatExtra = Math.min(saldo, extra);
-            saldo -= abatExtra;
-            totalPago += abatExtra;
-          }
-        }
-        return { meses: meses, primeiraParc: primeiraParc, ultimaParc: ultimaParc, totalPago: totalPago, totalJuros: totalJuros };
-      }
-      window.calcularSimuladorDivida = function () {
-        const pv = parseFloat((document.getElementById('sim-div-valor') || {}).value) || 0;
-        const sis = (document.getElementById('sim-div-sis') || {}).value || 'price';
-        const n = Math.max(1, parseInt((document.getElementById('sim-div-prazo') || {}).value, 10) || 1);
-        const modoJuros = (document.getElementById('sim-div-modo-juros') || {}).value || 'mensal';
-        const extra = parseFloat((document.getElementById('sim-div-extra') || {}).value) || 0;
-        const freq = (document.getElementById('sim-div-freq') || {}).value || 'mensal';
-        const box = document.getElementById('sim-div-resultado');
-        if (!box || pv <= 0) { if (box) box.innerHTML = ''; return; }
-        let i = 0;
-        let infoTaxa = '';
-        if (modoJuros === 'mensal') {
-          i = (parseFloat(document.getElementById('sim-div-taxa').value) || 0) / 100;
-        } else if (modoJuros === 'anual') {
-          const ia = (parseFloat(document.getElementById('sim-div-taxa').value) || 0) / 100;
-          i = Math.pow(1 + ia, 1 / 12) - 1;
-        } else {
-          const pmtAtual = parseFloat(document.getElementById('sim-div-parc-atual').value) || 0;
-          if (pmtAtual <= 0) { box.innerHTML = ''; return; }
-          i = descobrirTaxaMensalPorParcela(pv, n, pmtAtual);
-          const anualEst = (Math.pow(1 + i, 12) - 1) * 100;
-          infoTaxa = '<div style="font-size:12px;font-weight:800;color:var(--acento-texto);margin-bottom:6px;">Taxa estimada: ' + (i * 100).toFixed(2) + '% a.m. (' + anualEst.toFixed(1) + '% a.a.)</div>';
-        }
-        if (sis === 'comparar') {
-          const rP = simularSistemaDivida(pv, i, n, 'price', extra, freq);
-          const rS = simularSistemaDivida(pv, i, n, 'sac', extra, freq);
-          box.innerHTML = infoTaxa +
-            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
-            '<div class="super-card" style="padding:10px;margin-bottom:0;"><div style="font-size:11px;font-weight:800;color:var(--acento-texto);">PRICE</div>' +
-            '<div style="font-size:12px;margin-top:4px;">Parcela: <strong>' + fmtBRL(rP.primeiraParc) + '</strong></div>' +
-            '<div style="font-size:12px;">Juros: <strong>' + fmtBRL(rP.totalJuros) + '</strong></div>' +
-            '<div style="font-size:12px;">Prazo: <strong>' + rP.meses + 'm</strong></div></div>' +
-            '<div class="super-card" style="padding:10px;margin-bottom:0;"><div style="font-size:11px;font-weight:800;color:#10b981;">SAC</div>' +
-            '<div style="font-size:12px;margin-top:4px;">1ª Parc: <strong>' + fmtBRL(rS.primeiraParc) + '</strong></div>' +
-            '<div style="font-size:12px;">Juros: <strong>' + fmtBRL(rS.totalJuros) + '</strong></div>' +
-            '<div style="font-size:12px;">Prazo: <strong>' + rS.meses + 'm</strong></div></div>' +
-            '</div>';
-        } else {
-          const r = simularSistemaDivida(pv, i, n, sis, extra, freq);
-          const semExtra = extra > 0 ? simularSistemaDivida(pv, i, n, sis, 0, 'mensal') : r;
-          const econJuros = Math.max(0, semExtra.totalJuros - r.totalJuros);
-          box.innerHTML = infoTaxa +
-            '<div class="super-card" style="padding:12px;margin-bottom:0;">' +
-            '<div style="font-size:13px;">' + (sis === 'sac' ? '1ª Parcela: ' : 'Parcela fixa: ') + '<strong>' + fmtBRL(r.primeiraParc) + '</strong>' + (sis === 'sac' ? ' • Última: <strong>' + fmtBRL(r.ultimaParc) + '</strong>' : '') + '</div>' +
-            '<div style="font-size:13px;">Total pago: <strong>' + fmtBRL(r.totalPago) + '</strong> • Juros: <strong>' + fmtBRL(r.totalJuros) + '</strong></div>' +
-            '<div style="font-size:12px;color:#10b981;font-weight:800;margin-top:4px;">Prazo final: ' + r.meses + ' meses' + (econJuros > 0 ? ' • Economia de ' + fmtBRL(econJuros) + ' em juros!' : '') + '</div>' +
-            '</div>';
-        }
-      };
-      window.pagarParcelaDivida = function (id) {
-        const d = estado.dividas.find(function (x) { return x.id === id; });
-        if (!d) return;
-        const abate = Math.min(Number(d.valorRestante) || 0, Number(d.valorParcela) || 0);
-        d.valorRestante = Math.max(0, (Number(d.valorRestante) || 0) - abate);
-        ajustarSaldoCarteira(d.perfilId, -abate);
-        persistirTudo();
-        renderTudo();
-        mostrarToast('Parcela paga! Dívida abatida.');
-      };
       window.abrirModalNovaDivida = function () {
         if (!obterPerfilAtivo()) { window.abrirNovoPerfil(); return; }
-        document.getElementById('modal-geral-titulo').textContent = '🆘 Nova Dívida';
+        document.getElementById('modal-geral-titulo').textContent = '🆘 Nova Dívida / Acordo';
         document.getElementById('modal-geral-corpo').innerHTML =
-          '<label class="campo-lbl">Nome da dívida</label><input type="text" id="nd-nome" class="campo-input" placeholder="Ex: Financiamento, Empréstimo..." />' +
-          '<label class="campo-lbl">Valor restante (R$)</label><input type="number" id="nd-rest" class="campo-input" step="0.01" />' +
-          '<label class="campo-lbl">Valor da parcela (R$)</label><input type="number" id="nd-parc" class="campo-input" step="0.01" />' +
+          '<label class="campo-lbl">Credor / Origem</label><input type="text" id="nd-credor" class="campo-input" placeholder="Ex: Banco, Cartão antigo..." />' +
+          '<label class="campo-lbl">Valor total da dívida (R$)</label><input type="number" id="nd-total" class="campo-input" step="0.01" placeholder="1000,00" />' +
+          '<label class="campo-lbl">Valor restante hoje (R$)</label><input type="number" id="nd-rest" class="campo-input" step="0.01" placeholder="1000,00" />' +
           '<button type="button" class="btn-acao-primario" onclick="window.salvarNovaDivida()">Salvar Dívida</button>';
         window.abrirModal('modal-geral');
       };
       window.salvarNovaDivida = function () {
         const p = obterPerfilAtivo();
         if (!p) { window.abrirNovoPerfil(); return; }
-        const nome = (document.getElementById('nd-nome').value || '').trim();
-        const rest = parseFloat(document.getElementById('nd-rest').value) || 0;
-        const parc = parseFloat(document.getElementById('nd-parc').value) || 0;
-        if (!nome || rest <= 0) { mostrarToast('Preencha nome e valor restante'); return; }
-        estado.dividas.push({ id: novoId(), perfilId: p.id, nome: nome, valorRestante: rest, valorParcela: parc || rest });
+        const credor = (document.getElementById('nd-credor').value || '').trim();
+        const total = parseFloat(document.getElementById('nd-total').value) || 0;
+        const rest = parseFloat(document.getElementById('nd-rest').value) || total;
+        if (!credor || total <= 0) { mostrarToast('Preencha credor e valor'); return; }
+        estado.dividas.push({ id: novoId(), perfilId: p.id, credor: credor, valorTotal: total, valorRestante: Math.max(0, rest) });
         persistirTudo();
         window.fecharModal('modal-geral');
         renderTudo();
-        mostrarToast('Dívida salva!');
+        mostrarToast('Dívida registrada!');
+      };
+      window.abrirEditarDivida = function (id) {
+        const d = estado.dividas.find(function (x) { return x.id === id; });
+        if (!d) return;
+        document.getElementById('modal-geral-titulo').textContent = '✏️ Editar Dívida';
+        document.getElementById('modal-geral-corpo').innerHTML =
+          '<label class="campo-lbl">Credor / Origem</label><input type="text" id="edd-credor" class="campo-input" value="' + esc(d.credor) + '" />' +
+          '<label class="campo-lbl">Valor total (R$)</label><input type="number" id="edd-total" class="campo-input" step="0.01" value="' + (Number(d.valorTotal) || 0) + '" />' +
+          '<label class="campo-lbl">Valor restante (R$)</label><input type="number" id="edd-rest" class="campo-input" step="0.01" value="' + (Number(d.valorRestante) || 0) + '" />' +
+          '<button type="button" class="btn-acao-primario" onclick="window.salvarEdicaoDivida(\'' + id + '\')">Salvar Alterações</button>';
+        window.abrirModal('modal-geral');
+      };
+      window.salvarEdicaoDivida = function (id) {
+        const d = estado.dividas.find(function (x) { return x.id === id; });
+        if (!d) return;
+        const credor = (document.getElementById('edd-credor').value || '').trim();
+        const total = parseFloat(document.getElementById('edd-total').value) || 0;
+        const rest = parseFloat(document.getElementById('edd-rest').value) || 0;
+        if (!credor || total <= 0) { mostrarToast('Preencha credor e valor'); return; }
+        d.credor = credor;
+        d.valorTotal = total;
+        d.valorRestante = Math.max(0, rest);
+        persistirTudo();
+        window.fecharModal('modal-geral');
+        renderTudo();
+        mostrarToast('Dívida atualizada!');
+      };
+      window.excluirDivida = function (id) {
+        const idx = estado.dividas.findIndex(function (x) { return x.id === id; });
+        if (idx === -1) return;
+        const d = estado.dividas[idx];
+        window.confirmarExclusaoApp(
+          'Excluir a dívida "' + d.credor + '"?',
+          function () {
+            const idxAtual = estado.dividas.findIndex(function (x) { return x.id === id; });
+            if (idxAtual === -1) return;
+            estado.dividas.splice(idxAtual, 1);
+            persistirTudo();
+            renderTudo();
+            mostrarToast('Dívida excluída!');
+          },
+          'Excluir dívida',
+          'Excluir'
+        );
+      };
+      window.abaterDivida = function (id) {
+        document.getElementById('modal-geral-titulo').textContent = 'Registrar Pagamento';
+        document.getElementById('modal-geral-corpo').innerHTML =
+          '<label class="campo-lbl">Valor pago (R$)</label><input type="number" id="ab-val" class="campo-input" step="0.01" placeholder="0,00" />' +
+          '<button type="button" class="btn-acao-primario" onclick="window.confirmarAbateDivida(\'' + id + '\')">Abater da Dívida</button>';
+        window.abrirModal('modal-geral');
+      };
+      window.confirmarAbateDivida = function (id) {
+        const val = parseFloat(document.getElementById('ab-val').value) || 0;
+        const d = estado.dividas.find(function (x) { return x.id === id; });
+        if (!d || val <= 0) { mostrarToast('Digite um valor válido'); return; }
+        d.valorRestante = Math.max(0, (Number(d.valorRestante) || 0) - val);
+        ajustarSaldoCarteira(d.perfilId, -val);
+        persistirTudo();
+        window.fecharModal('modal-geral');
+        renderTudo();
+        mostrarToast('Pagamento abatido!');
       };
       /* ==================== 7. COMPARTILHADA ==================== */
       function renderCompartilhada() {
         const sec = document.getElementById('painel-compartilhada');
         if (!sec) return;
+        if (!obterPerfilAtivo()) {
+          sec.innerHTML = estadoVazioPerfisHTML('DESPESAS COMPARTILHADAS', 'Crie seu primeiro perfil para dividir contas com quem você quiser.');
+          return;
+        }
         const lista = filtrarPorMes(estado.compartilhadas, 'data');
-        const total = lista.reduce(function (s, x) { return s + (Number(x.valor) || 0); }, 0);
+        const total = lista.reduce(function (s, item) { return s + (Number(item.valor) || 0); }, 0);
         let html = '<div class="aba-cabecalho">' +
-          '<div class="aba-kicker"><span>✦</span><span>CONTAS COMPARTILHADAS • ' + esc(formatarRotuloMes(estado.mesVisao)) + '</span></div>' +
-          '<h1 class="aba-titulo-grande">Divisão justa,<span class="aba-titulo-destaque">sem dor de cabeça</span></h1>' +
+          '<div class="aba-kicker"><span>✦</span><span>DESPESAS COMPARTILHADAS • ' + esc(formatarRotuloMes(estado.mesVisao)) + '</span></div>' +
+          '<h1 class="aba-titulo-grande">Dividir justo,<span class="aba-titulo-destaque">com clareza</span></h1>' +
           '</div>' +
           barraMesSetasHTML() +
-          '<div class="super-card"><div style="font-size:11px;font-weight:800;opacity:0.7;">TOTAL COMPARTILHADO</div>' +
-          '<div style="font-size:24px;font-weight:900;color:var(--acento-texto);">' + fmtBRL(total) + '</div></div>';
+          '<div class="super-card">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+          '<div><div style="font-size:11px;font-weight:800;opacity:0.7;">TOTAL COMPARTILHADO</div><div style="font-size:24px;font-weight:900;color:var(--acento-texto);">' + fmtBRL(total) + '</div></div>' +
+          '<button type="button" class="btn-acao-primario" style="width:auto;margin-top:0;padding:10px 14px;" onclick="window.abrirModalNovaCompartilhada()">+ Dividir Despesa</button>' +
+          '</div></div>';
         if (lista.length === 0) {
-          html += '<div class="super-card" style="text-align:center;padding:24px;"><div style="font-weight:800;">Nenhuma conta compartilhada</div></div>';
+          html += '<div class="super-card" style="text-align:center;padding:24px;"><div style="font-weight:800;">Nenhuma despesa compartilhada</div><div style="font-size:12px;opacity:0.75;margin-top:4px;">Divida contas por porcentagem, renda ou partes iguais.</div></div>';
         } else {
           lista.forEach(function (item) {
-            const pA = parseFloat(item.pctA) || 50;
-            const val = Number(item.valor) || 0;
-            const parteA = val * (pA / 100);
-            const parteB = val - parteA;
             html += '<div class="super-card">' +
-              '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
               '<div><div style="font-weight:800;font-size:15px;">🤝 ' + esc(item.descricao) + '</div>' +
-              '<div style="font-size:12px;opacity:0.75;">Pago por ' + esc(item.pagoPor) + ' • ' + pA + '% / ' + (100 - pA) + '%</div></div>' +
-              '<div style="font-weight:900;color:var(--acento-texto);">' + fmtBRL(val) + '</div>' +
+              '<div style="font-size:11px;opacity:0.7;">Regra: ' + esc(item.modo) + ' • Total: ' + fmtBRL(item.valor) + '</div></div>' +
+              '<button type="button" class="btn-icone-discreto" onclick="window.excluirCompartilhada(\'' + item.id + '\')">🗑️</button>' +
               '</div>' +
-              '<div style="font-size:12px;opacity:0.82;margin-top:8px;">' + esc(item.pessoaA) + ': <strong>' + fmtBRL(parteA) + '</strong> • ' + esc(item.pessoaB) + ': <strong>' + fmtBRL(parteB) + '</strong></div>' +
-              '</div>';
+              '<div style="display:flex;flex-direction:column;gap:5px;">' +
+              (item.divisao || []).map(function (div) {
+                return '<div style="display:flex;justify-content:space-between;font-size:13px;padding:6px 10px;border-radius:10px;background:var(--acento-suave);">' +
+                  '<span>' + esc(div.nome) + '</span><strong>' + fmtBRL(div.valor) + '</strong></div>';
+              }).join('') +
+              '</div></div>';
           });
         }
         sec.innerHTML = html;
       }
-      window.alternarModoCalcComp = function (modo) {
-        estado.modoCalcComp = modo;
-        const boxPct = document.getElementById('nco-box-pct');
-        const boxVal = document.getElementById('nco-box-val');
-        const btnPct = document.getElementById('nco-tab-pct');
-        const btnVal = document.getElementById('nco-tab-val');
-        if (boxPct) boxPct.style.display = modo === 'porcentagem' ? 'block' : 'none';
-        if (boxVal) boxVal.style.display = modo === 'valor' ? 'block' : 'none';
-        if (btnPct) btnPct.classList.toggle('ativa', modo === 'porcentagem');
-        if (btnVal) btnVal.classList.toggle('ativa', modo === 'valor');
-        window.atualizarPreviewDivisaoComp();
-      };
-      window.atualizarPreviewDivisaoComp = function () {
-        const prev = document.getElementById('nco-preview');
-        if (!prev) return;
-        const total = parseFloat((document.getElementById('nco-val') || {}).value) || 0;
-        const pA = (document.getElementById('nco-pa') || {}).value || 'Pessoa A';
-        const pB = (document.getElementById('nco-pb') || {}).value || 'Pessoa B';
-        if (total <= 0) { prev.innerHTML = ''; return; }
-        let parteA = 0;
-        let pctA = 50;
-        if (estado.modoCalcComp === 'valor') {
-          parteA = Math.min(total, Math.max(0, parseFloat((document.getElementById('nco-val-a') || {}).value) || 0));
-          pctA = (parteA / total) * 100;
-        } else {
-          pctA = Math.min(100, Math.max(0, parseFloat((document.getElementById('nco-pct') || {}).value) || 50));
-          parteA = total * (pctA / 100);
-        }
-        const parteB = Math.max(0, total - parteA);
-        const pctB = Math.max(0, 100 - pctA);
-        prev.innerHTML = '<div style="font-size:12px;background:var(--acento-suave);padding:8px 10px;border-radius:12px;margin-top:8px;">' +
-          '<strong>' + esc(pA) + '</strong> (' + pctA.toFixed(1) + '%): <strong>' + fmtBRL(parteA) + '</strong> • ' +
-          '<strong>' + esc(pB) + '</strong> (' + pctB.toFixed(1) + '%): <strong>' + fmtBRL(parteB) + '</strong></div>';
+      window.excluirCompartilhada = function (id) {
+        const idx = estado.compartilhadas.findIndex(function (x) { return x.id === id; });
+        if (idx === -1) return;
+        const item = estado.compartilhadas[idx];
+        window.confirmarExclusaoApp(
+          'Excluir a despesa compartilhada "' + item.descricao + '" (' + fmtBRL(item.valor) + ')?',
+          function () {
+            const idxAtual = estado.compartilhadas.findIndex(function (x) { return x.id === id; });
+            if (idxAtual === -1) return;
+            estado.compartilhadas.splice(idxAtual, 1);
+            persistirTudo();
+            renderTudo();
+            mostrarToast('Despesa compartilhada excluída!');
+          },
+          'Excluir despesa',
+          'Excluir'
+        );
       };
       window.abrirModalNovaCompartilhada = function () {
+        if (!obterPerfilAtivo()) { window.abrirNovoPerfil(); return; }
         estado.modoCalcComp = 'porcentagem';
-        document.getElementById('modal-geral-titulo').textContent = '🤝 Nova Conta Compartilhada';
+        document.getElementById('modal-geral-titulo').textContent = '🤝 Dividir Despesa';
         document.getElementById('modal-geral-corpo').innerHTML =
-          '<label class="campo-lbl">Descrição</label><input type="text" id="nco-desc" class="campo-input" placeholder="Ex: Mercado, Aluguel..." />' +
-          '<label class="campo-lbl">Valor total (R$)</label><input type="number" id="nco-val" class="campo-input" step="0.01" oninput="window.atualizarPreviewDivisaoComp()" />' +
-          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
-          '<div><label class="campo-lbl">Pessoa A</label><input type="text" id="nco-pa" class="campo-input" value="Eu" oninput="window.atualizarPreviewDivisaoComp()" /></div>' +
-          '<div><label class="campo-lbl">Pessoa B</label><input type="text" id="nco-pb" class="campo-input" value="Parceiro(a)" oninput="window.atualizarPreviewDivisaoComp()" /></div>' +
+          '<label class="campo-lbl">Descrição da despesa</label><input type="text" id="cp-desc" class="campo-input" placeholder="Ex: Aluguel, Mercado, Viagem..." />' +
+          '<label class="campo-lbl">Valor total (R$)</label><input type="number" id="cp-total" class="campo-input" step="0.01" placeholder="1000,00" oninput="window.calcularPreviewComp()" />' +
+          '<label class="campo-lbl">Pessoas (separadas por vírgula)</label><input type="text" id="cp-pessoas" class="campo-input" value="Pessoa 1, Pessoa 2" oninput="window.renderInputsComp()" />' +
+          '<div style="display:flex;gap:4px;background:var(--acento-suave);padding:4px;border-radius:14px;margin-top:12px;">' +
+          '<button type="button" class="sim-tab-btn ativa" id="cp-tab-porcentagem" onclick="window.mudarModoComp(\'porcentagem\')">% Porcentagem</button>' +
+          '<button type="button" class="sim-tab-btn" id="cp-tab-renda" onclick="window.mudarModoComp(\'renda\')">Por Renda</button>' +
+          '<button type="button" class="sim-tab-btn" id="cp-tab-igual" onclick="window.mudarModoComp(\'igual\')">Igual</button>' +
           '</div>' +
-          '<label class="campo-lbl">Como dividir?</label>' +
-          '<div style="display:flex;gap:6px;margin-bottom:6px;background:var(--acento-suave);padding:4px;border-radius:12px;">' +
-          '<button type="button" id="nco-tab-pct" class="sim-tab-btn ativa" onclick="window.alternarModoCalcComp(\'porcentagem\')">Por %</button>' +
-          '<button type="button" id="nco-tab-val" class="sim-tab-btn" onclick="window.alternarModoCalcComp(\'valor\')">Por R$ de Pessoa A</button>' +
-          '</div>' +
-          '<div id="nco-box-pct"><label class="campo-lbl">% da Pessoa A</label><input type="number" id="nco-pct" class="campo-input" value="50" min="0" max="100" oninput="window.atualizarPreviewDivisaoComp()" /></div>' +
-          '<div id="nco-box-val" style="display:none;"><label class="campo-lbl">Valor em R$ da Pessoa A</label><input type="number" id="nco-val-a" class="campo-input" step="0.01" placeholder="0,00" oninput="window.atualizarPreviewDivisaoComp()" /></div>' +
-          '<label class="campo-lbl">Quem pagou?</label><input type="text" id="nco-pago" class="campo-input" value="Eu" />' +
-          '<div id="nco-preview"></div>' +
-          '<button type="button" class="btn-acao-primario" onclick="window.salvarCompartilhada()">Salvar Divisão</button>';
+          '<div id="cp-inputs-box" style="margin-top:10px;"></div>' +
+          '<div id="cp-preview-box" style="margin-top:10px;"></div>' +
+          '<button type="button" class="btn-acao-primario" onclick="window.salvarNovaCompartilhada()">Salvar Divisão</button>';
+        window.renderInputsComp();
         window.abrirModal('modal-geral');
       };
-      window.salvarCompartilhada = function () {
-        const desc = (document.getElementById('nco-desc').value || '').trim();
-        const val = parseFloat(document.getElementById('nco-val').value) || 0;
-        const pA = (document.getElementById('nco-pa').value || 'Pessoa A').trim();
-        const pB = (document.getElementById('nco-pb').value || 'Pessoa B').trim();
-        let pctA = 50;
-        if (estado.modoCalcComp === 'valor' && val > 0) {
-          const valA = Math.min(val, Math.max(0, parseFloat((document.getElementById('nco-val-a') || {}).value) || 0));
-          pctA = (valA / val) * 100;
+      window.mudarModoComp = function (modo) {
+        estado.modoCalcComp = modo;
+        ['porcentagem', 'renda', 'igual'].forEach(function (m) {
+          const btn = document.getElementById('cp-tab-' + m);
+          if (btn) btn.classList.toggle('ativa', m === modo);
+        });
+        window.renderInputsComp();
+      };
+      function obterNomesPessoasComp() {
+        const raw = (document.getElementById('cp-pessoas') || {}).value || '';
+        const arr = raw.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+        return arr.length > 0 ? arr : ['Pessoa 1', 'Pessoa 2'];
+      }
+      window.renderInputsComp = function () {
+        const box = document.getElementById('cp-inputs-box');
+        if (!box) return;
+        const pessoas = obterNomesPessoasComp();
+        if (estado.modoCalcComp === 'igual') {
+          box.innerHTML = '<div style="font-size:12px;opacity:0.75;padding:6px 0;">O valor será dividido igualmente entre ' + pessoas.length + ' pessoas.</div>';
+        } else if (estado.modoCalcComp === 'porcentagem') {
+          const padrao = (100 / pessoas.length).toFixed(0);
+          box.innerHTML = pessoas.map(function (nome, i) {
+            return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">' +
+              '<span style="flex:1;font-size:13px;font-weight:700;">' + esc(nome) + '</span>' +
+              '<input type="number" class="campo-input cp-val-pessoa" data-idx="' + i + '" value="' + padrao + '" style="width:92px;" oninput="window.calcularPreviewComp()" />' +
+              '<span style="font-size:13px;font-weight:800;">%</span></div>';
+          }).join('');
         } else {
-          pctA = parseFloat((document.getElementById('nco-pct') || {}).value) || 50;
+          box.innerHTML = pessoas.map(function (nome, i) {
+            return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">' +
+              '<span style="flex:1;font-size:13px;font-weight:700;">Renda de ' + esc(nome) + '</span>' +
+              '<input type="number" class="campo-input cp-val-pessoa" data-idx="' + i + '" value="2000" style="width:116px;" oninput="window.calcularPreviewComp()" /></div>';
+          }).join('');
         }
-        const pagoPor = (document.getElementById('nco-pago').value || pA).trim();
-        if (!desc || val <= 0) { mostrarToast('Preencha descrição e valor'); return; }
-        estado.compartilhadas.push({ id: novoId(), descricao: desc, valor: val, pessoaA: pA, pessoaB: pB, pctA: pctA, pagoPor: pagoPor, data: hojeISO() });
+        window.calcularPreviewComp();
+      };
+      function calcularDivisaoAtualComp() {
+        const total = parseFloat((document.getElementById('cp-total') || {}).value) || 0;
+        const pessoas = obterNomesPessoasComp();
+        const inputs = Array.from(document.querySelectorAll('.cp-val-pessoa')).map(function (el) {
+          return parseFloat(el.value) || 0;
+        });
+        if (estado.modoCalcComp === 'igual') {
+          return pessoas.map(function (nome) { return { nome: nome, valor: total / pessoas.length }; });
+        }
+        const somaPesos = inputs.reduce(function (s, v) { return s + v; }, 0) || 1;
+        return pessoas.map(function (nome, i) {
+          const peso = inputs[i] || 0;
+          return { nome: nome, valor: total * (peso / somaPesos) };
+        });
+      }
+      window.calcularPreviewComp = function () {
+        const box = document.getElementById('cp-preview-box');
+        if (!box) return;
+        const div = calcularDivisaoAtualComp();
+        box.innerHTML = '<div class="super-card" style="margin-bottom:0;padding:12px;">' +
+          '<div style="font-size:11px;font-weight:800;opacity:0.7;margin-bottom:6px;">PRÉVIA DA DIVISÃO</div>' +
+          div.map(function (d) {
+            return '<div style="display:flex;justify-content:space-between;font-size:13px;padding:3px 0;"><span>' + esc(d.nome) + '</span><strong>' + fmtBRL(d.valor) + '</strong></div>';
+          }).join('') +
+          '</div>';
+      };
+      window.salvarNovaCompartilhada = function () {
+        const desc = (document.getElementById('cp-desc').value || '').trim();
+        const total = parseFloat(document.getElementById('cp-total').value) || 0;
+        if (!desc || total <= 0) { mostrarToast('Preencha descrição e valor total'); return; }
+        const rotuloModo = estado.modoCalcComp === 'porcentagem' ? 'Porcentagem' : (estado.modoCalcComp === 'renda' ? 'Proporcional à renda' : 'Divisão igual');
+        estado.compartilhadas.push({
+          id: novoId(), descricao: desc, valor: total, modo: rotuloModo, data: hojeISO(), divisao: calcularDivisaoAtualComp()
+        });
         persistirTudo();
         window.fecharModal('modal-geral');
         renderTudo();
-        mostrarToast('Conta compartilhada salva!');
+        mostrarToast('Divisão salva!');
+      };
+      /* ==================== BOTÃO FLUTUANTE (+) ==================== */
+      window.acaoFabPrincipal = function () {
+        if (!obterPerfilAtivo()) {
+          window.abrirNovoPerfil();
+          return;
+        }
+        if (ehPerfilInfantil()) {
+          if (estado.abaInfantilAtiva === 'inf-sonhos') { window.abrirModalNovoSonhoInf(); return; }
+          window.abrirModalGastoInf();
+          return;
+        }
+        const a = estado.abaAtiva;
+        if (a === 'resumo') { window.abrirModalNovoLancamento('gasto'); return; }
+        if (a === 'lancamentos') { window.abrirModalNovoLancamento('gasto'); return; }
+        if (a === 'metas') { window.abrirModalNovaMeta(); return; }
+        if (a === 'investimentos') { window.abrirModalNovoInvestimento(''); return; }
+        if (a === 'orcamento') { window.abrirModalNovoOrcamento(); return; }
+        if (a === 'cartoes') { window.abrirModalNovoCartao(); return; }
+        if (a === 'dividas') { window.abrirModalNovaDivida(); return; }
+        if (a === 'compartilhada') { window.abrirModalNovaCompartilhada(); return; }
+        window.abrirModalNovoLancamento('gasto');
       };
       /* ==================== COMPRA CONSCIENTE (4 ETAPAS) ==================== */
+      const ccEstado = { etapa: 1, precoAVista: 0, precoParcelado: 0, perguntaIdx: 0, pontos: 0, respostas: [], periodo: 'meses' };
       const PERGUNTAS_CC = [
-        'Você já tinha planejado essa compra ou ela surgiu de impulso hoje?',
-        'Se você esperasse 7 dias para comprar, a vontade continuaria forte?',
-        'Essa compra resolve uma necessidade real ou é apenas desejo do momento?',
-        'Ela cabe no seu orçamento deste mês sem apertar contas essenciais?',
-        'Você já comparou preços em pelo menos 2 lugares antes de decidir?',
-        'Se essa compra for parcelada, as parcelas cabem com folga nos próximos meses?',
-        'Depois de comprar, sua reserva e saldo continuam tranquilos?'
+        { q: 'Isso é uma necessidade real ou um desejo do momento?', opts: [{ t: 'Necessidade real', p: 0 }, { t: 'Útil, mas pode esperar', p: 1 }, { t: 'Mais desejo / vontade', p: 2 }] },
+        { q: 'Você já tem algo parecido que ainda funciona?', opts: [{ t: 'Não tenho nada parecido', p: 0 }, { t: 'Tenho, mas está bem ruim', p: 1 }, { t: 'Sim, funciona bem', p: 2 }] },
+        { q: 'Consegue pagar sem usar cheque especial ou atrasar contas?', opts: [{ t: 'Sim, com folga', p: 0 }, { t: 'Vai apertar um pouco', p: 1 }, { t: 'Não, vai complicar', p: 3 }] },
+        { q: 'Daqui a 30 dias você acha que ainda vai querer isso?', opts: [{ t: 'Com certeza sim', p: 0 }, { t: 'Talvez', p: 1 }, { t: 'Provavelmente não', p: 2 }] },
+        { q: 'Pesquisou preço em pelo menos 2 lugares?', opts: [{ t: 'Sim, é o melhor preço', p: 0 }, { t: 'Pesquisei rápido', p: 1 }, { t: 'Não pesquisei ainda', p: 2 }] },
+        { q: 'Essa compra atrapalha alguma meta importante sua?', opts: [{ t: 'Não atrapalha', p: 0 }, { t: 'Atrasa um pouco', p: 1 }, { t: 'Atrasa bastante', p: 2 }] },
+        { q: 'Como você está se sentindo agora?', opts: [{ t: 'Tranquilo(a) e racional', p: 0 }, { t: 'Um pouco empolgado(a)', p: 1 }, { t: 'Cansado(a), ansioso(a) ou estressado(a)', p: 2 }] }
       ];
-      let respostasCC = [];
-      let indiceQuizCC = 0;
-      let periodoPrazoCC = 'meses';
       window.abrirCompraConsciente = function () {
-        respostasCC = [];
-        indiceQuizCC = 0;
-        periodoPrazoCC = 'meses';
+        ccEstado.etapa = 1;
+        ccEstado.perguntaIdx = 0;
+        ccEstado.pontos = 0;
+        ccEstado.respostas = [];
         window.irEtapaCC(1);
         window.calcularComparativoCC();
         window.abrirModal('modal-consciente');
       };
-      window.irEtapaCC = function (etapa) {
-        [1, 2, 3, 4].forEach(function (n) {
-          const el = document.getElementById('cc-step-' + n);
-          const dot = document.getElementById('cc-dot-' + n);
-          if (el) el.style.display = n === etapa ? 'block' : 'none';
+      window.irEtapaCC = function (n) {
+        ccEstado.etapa = n;
+        for (let i = 1; i <= 4; i++) {
+          const step = document.getElementById('cc-step-' + i);
+          const dot = document.getElementById('cc-dot-' + i);
+          if (step) step.style.display = i === n ? 'block' : 'none';
           if (dot) {
             dot.classList.remove('ativa', 'feita');
-            if (n < etapa) dot.classList.add('feita');
-            else if (n === etapa) dot.classList.add('ativa');
+            if (i < n) dot.classList.add('feita');
+            else if (i === n) dot.classList.add('ativa');
           }
-        });
-        if (etapa === 2) window.renderPerguntaCC();
-        if (etapa === 3) window.renderVereditoCC();
-        if (etapa === 4) window.calcularQuantoJuntarCC();
+        }
+        if (n === 2) renderPerguntaCC();
+        if (n === 3) renderVereditoCC();
+        if (n === 4) window.calcularQuantoJuntarCC();
       };
       window.calcularComparativoCC = function () {
         const preco = parseFloat((document.getElementById('cc-preco') || {}).value) || 0;
-        const descPct = parseFloat((document.getElementById('cc-desc') || {}).value) || 0;
+        const desc = parseFloat((document.getElementById('cc-desc') || {}).value) || 0;
         const parc = Math.max(1, parseInt((document.getElementById('cc-parc') || {}).value, 10) || 1);
         const jurosPct = (parseFloat((document.getElementById('cc-juros') || {}).value) || 0) / 100;
+        const aVista = preco * (1 - desc / 100);
+        let totalParc = preco;
+        let valorParc = preco / parc;
+        if (jurosPct > 0 && parc > 1) {
+          valorParc = preco * (jurosPct * Math.pow(1 + jurosPct, parc)) / (Math.pow(1 + jurosPct, parc) - 1);
+          totalParc = valorParc * parc;
+        }
+        ccEstado.precoAVista = aVista;
+        ccEstado.precoParcelado = totalParc;
         const box = document.getElementById('cc-comparativo-box');
-        if (!box || preco <= 0) { if (box) box.innerHTML = ''; return; }
-        const valorVista = preco * (1 - descPct / 100);
-        const valorParcela = jurosPct > 0
-          ? preco * (jurosPct * Math.pow(1 + jurosPct, parc)) / (Math.pow(1 + jurosPct, parc) - 1)
-          : preco / parc;
-        const totalParcelado = valorParcela * parc;
-        const diferenca = totalParcelado - valorVista;
-        box.innerHTML = '<div class="super-card" style="padding:12px;margin-bottom:0;">' +
-          '<div style="font-size:12px;">À vista (' + descPct + '% desc.): <strong style="color:#10b981;">' + fmtBRL(valorVista) + '</strong></div>' +
-          '<div style="font-size:12px;margin-top:4px;">Parcelado (' + parc + 'x): <strong>' + fmtBRL(totalParcelado) + '</strong> (' + parc + 'x de ' + fmtBRL(valorParcela) + ')</div>' +
-          '<div style="font-size:12px;font-weight:800;margin-top:6px;color:' + (diferenca > 0 ? '#f59e0b' : '#10b981') + ';">' +
-          (diferenca > 0 ? 'Parcelado custa ' + fmtBRL(diferenca) + ' a mais que à vista' : 'Sem custo extra no parcelamento') +
-          '</div></div>';
+        if (!box) return;
+        const diff = totalParc - aVista;
+        box.innerHTML = '<div class="super-card" style="margin-bottom:0;padding:12px;">' +
+          '<div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;"><span>À vista com desconto:</span><strong style="color:#10b981;">' + fmtBRL(aVista) + '</strong></div>' +
+          '<div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;"><span>Parcelado (' + parc + 'x de ' + fmtBRL(valorParc) + '):</span><strong>' + fmtBRL(totalParc) + '</strong></div>' +
+          '<div style="font-size:12px;opacity:0.8;margin-top:6px;">' + (diff > 0.5 ? '💡 À vista você economiza <strong>' + fmtBRL(diff) + '</strong>.' : '✅ Sem diferença relevante entre à vista e parcelado.') + '</div>' +
+          '</div>';
       };
-      window.renderPerguntaCC = function () {
+      function renderPerguntaCC() {
+        const atual = PERGUNTAS_CC[ccEstado.perguntaIdx];
         const lbl = document.getElementById('cc-quiz-label');
         const box = document.getElementById('cc-quiz-box');
-        if (!box) return;
-        const total = PERGUNTAS_CC.length;
-        if (lbl) lbl.textContent = 'Etapa 2 de 4 • Pergunta ' + (indiceQuizCC + 1) + ' de ' + total;
-        box.innerHTML = '<div class="super-card" style="padding:16px;">' +
-          '<div style="font-size:15px;font-weight:800;line-height:1.4;">' + esc(PERGUNTAS_CC[indiceQuizCC]) + '</div>' +
-          '<div style="display:flex;gap:8px;margin-top:14px;">' +
-          '<button type="button" class="btn-acao-primario" style="margin-top:0;flex:1;" onclick="window.responderCC(true)">Sim</button>' +
-          '<button type="button" class="btn-acao-secundario" style="margin-top:0;flex:1;" onclick="window.responderCC(false)">Não</button>' +
-          '</div></div>';
-      };
-      window.responderCC = function (resp) {
-        respostasCC[indiceQuizCC] = resp;
-        if (indiceQuizCC < PERGUNTAS_CC.length - 1) {
-          indiceQuizCC++;
-          window.renderPerguntaCC();
+        if (lbl) lbl.textContent = 'Etapa 2 de 4 • Pergunta ' + (ccEstado.perguntaIdx + 1) + ' de ' + PERGUNTAS_CC.length;
+        if (!box || !atual) return;
+        box.innerHTML = '<div style="font-size:16px;font-weight:800;margin-bottom:12px;">' + esc(atual.q) + '</div>' +
+          atual.opts.map(function (o, i) {
+            return '<button type="button" class="btn-acao-secundario" style="text-align:left;padding:13px 14px;" onclick="window.responderCC(' + i + ')">' + esc(o.t) + '</button>';
+          }).join('') +
+          (ccEstado.perguntaIdx > 0 ? '<button type="button" onclick="window.voltarPerguntaCC()" style="margin-top:10px;background:none;border:none;color:var(--acento-texto);font-weight:700;cursor:pointer;font-size:13px;">← Voltar pergunta</button>' : '');
+      }
+      window.responderCC = function (optIdx) {
+        const atual = PERGUNTAS_CC[ccEstado.perguntaIdx];
+        const pts = atual.opts[optIdx].p;
+        ccEstado.respostas[ccEstado.perguntaIdx] = pts;
+        ccEstado.pontos = ccEstado.respostas.reduce(function (s, v) { return s + (v || 0); }, 0);
+        if (ccEstado.perguntaIdx < PERGUNTAS_CC.length - 1) {
+          ccEstado.perguntaIdx++;
+          renderPerguntaCC();
         } else {
           window.irEtapaCC(3);
         }
       };
-      window.renderVereditoCC = function () {
+      window.voltarPerguntaCC = function () {
+        if (ccEstado.perguntaIdx > 0) {
+          ccEstado.perguntaIdx--;
+          renderPerguntaCC();
+        }
+      };
+      function renderVereditoCC() {
         const box = document.getElementById('cc-veredito-box');
         if (!box) return;
-        const item = ((document.getElementById('cc-item') || {}).value || 'essa compra').trim();
-        let pontos = 0;
-        if (respostasCC[0] === true) pontos++;
-        if (respostasCC[1] === true) pontos++;
-        if (respostasCC[2] === true) pontos++;
-        if (respostasCC[3] === true) pontos++;
-        if (respostasCC[4] === true) pontos++;
-        if (respostasCC[5] === true) pontos++;
-        if (respostasCC[6] === true) pontos++;
-        let titulo = '🟡 Vale esperar um pouco';
-        let cor = '#f59e0b';
-        let texto = 'Alguns pontos merecem atenção antes de fechar ' + item + '. Esperar alguns dias ajuda a ter certeza.';
-        if (pontos >= 6) {
-          titulo = '🟢 Compra alinhada e planejada';
-          cor = '#10b981';
-          texto = 'Seus critérios indicam que ' + item + ' faz sentido e cabe no seu planejamento.';
-        } else if (pontos <= 2) {
-          titulo = '🔴 Melhor segurar por agora';
+        const pts = ccEstado.pontos;
+        let cor = '#10b981';
+        let titulo = 'Compra tranquila 💚';
+        let desc = 'Parece fazer sentido e cabe no seu momento. Se for comprar, prefira a opção mais barata.';
+        let mostrarEspera = false;
+        if (pts >= 5 && pts <= 8) {
+          cor = '#f59e0b';
+          titulo = 'Melhor pausar e pensar ⏳';
+          desc = 'Há alguns sinais de impulso ou aperto. Esperar um pouco pode trazer mais clareza.';
+          mostrarEspera = true;
+        } else if (pts >= 9) {
           cor = '#ef4444';
-          texto = 'Há sinais de impulso ou aperto no orçamento. Adiar ' + item + ' protege sua tranquilidade.';
+          titulo = 'Vale esperar agora 🛑';
+          desc = 'Comprar agora pode gerar estresse. Que tal planejar quanto juntar sem comprometer suas contas?';
+          mostrarEspera = true;
         }
-        box.innerHTML = '<div class="super-card" style="border-left:4px solid ' + cor + ';">' +
-          '<div style="font-size:17px;font-weight:900;color:' + cor + ';">' + titulo + ' (' + pontos + '/7)</div>' +
-          '<div style="font-size:13px;opacity:0.85;margin-top:6px;">' + esc(texto) + '</div>' +
+        box.innerHTML = '<div class="super-card" style="text-align:center;border-color:' + cor + ';">' +
+          '<div style="font-size:20px;font-weight:900;color:' + cor + ';">' + titulo + '</div>' +
+          '<div style="font-size:13px;opacity:0.82;margin-top:6px;">' + desc + '</div>' +
+          '<div style="font-size:12px;font-weight:700;margin-top:8px;opacity:0.7;">Pontuação de alerta: ' + pts + ' / 15</div>' +
           '</div>' +
-          '<button type="button" class="btn-acao-primario" onclick="window.irEtapaCC(4)">Calcular quanto juntar →</button>' +
-          '<button type="button" class="btn-acao-secundario" onclick="window.irEtapaCC(1)">Refazer simulação</button>';
-      };
-      window.selecionarPeriodoCC = function (periodo) {
-        periodoPrazoCC = periodo;
-        ['meses', 'semanas', 'dias'].forEach(function (p) {
-          const btn = document.getElementById('cc-btn-' + p);
+          (mostrarEspera ? '<button type="button" class="btn-acao-primario" onclick="window.irEtapaCC(4)">💰 Ver quanto juntar sem estresse</button>' : '<button type="button" class="btn-acao-primario" onclick="window.irEtapaCC(4)">Planejar quanto juntar (opcional)</button>') +
+          '<button type="button" class="btn-acao-secundario" onclick="window.fecharModal(\'modal-consciente\')">Fechar</button>';
+      }
+      window.selecionarPeriodoCC = function (p) {
+        ccEstado.periodo = p;
+        ['meses', 'semanas', 'dias'].forEach(function (k) {
+          const btn = document.getElementById('cc-btn-' + k);
           if (!btn) return;
-          if (p === periodo) {
+          if (k === p) {
             btn.className = 'btn-acao-primario';
             btn.style.marginTop = '0';
-            btn.style.flex = '1';
           } else {
             btn.className = 'btn-acao-secundario';
             btn.style.marginTop = '0';
-            btn.style.flex = '1';
           }
         });
         window.calcularQuantoJuntarCC();
       };
       window.calcularQuantoJuntarCC = function () {
-        const preco = parseFloat((document.getElementById('cc-preco') || {}).value) || 0;
-        const descPct = parseFloat((document.getElementById('cc-desc') || {}).value) || 0;
-        const valorAlvo = preco * (1 - descPct / 100);
-        const prazo = Math.max(1, parseInt((document.getElementById('cc-prazo') || {}).value, 10) || 1);
-        const porPeriodo = valorAlvo / prazo;
+        const qtd = Math.max(1, parseInt((document.getElementById('cc-prazo') || {}).value, 10) || 1);
+        const alvo = ccEstado.precoAVista > 0 ? ccEstado.precoAVista : (parseFloat((document.getElementById('cc-preco') || {}).value) || 0);
+        const aporte = alvo / qtd;
+        const nomePer = ccEstado.periodo === 'meses' ? 'mês' : (ccEstado.periodo === 'semanas' ? 'semana' : 'dia');
         const valEl = document.getElementById('cc-aporte-valor');
         const detEl = document.getElementById('cc-aporte-detalhe');
         const renEl = document.getElementById('cc-aporte-renda');
-        const rotulo = periodoPrazoCC === 'semanas' ? 'semana(s)' : (periodoPrazoCC === 'dias' ? 'dia(s)' : 'mês(es)');
-        if (valEl) valEl.textContent = fmtBRL(porPeriodo);
-        if (detEl) detEl.textContent = 'Meta de ' + fmtBRL(valorAlvo) + ' em ' + prazo + ' ' + rotulo;
+        if (valEl) valEl.textContent = fmtBRL(aporte) + ' / ' + nomePer;
+        if (detEl) detEl.textContent = 'Para juntar ' + fmtBRL(alvo) + ' em ' + qtd + ' ' + ccEstado.periodo + '.';
         if (renEl) {
-          const rendas = filtrarPorVisao(estado.rendas);
-          const totalRenda = rendas.reduce(function (s, r) { return s + (Number(r.valor) || 0); }, 0);
-          if (totalRenda > 0) {
-            const equivMensal = periodoPrazoCC === 'semanas' ? porPeriodo * 4.33 : (periodoPrazoCC === 'dias' ? porPeriodo * 30 : porPeriodo);
-            const pctRenda = (equivMensal / totalRenda) * 100;
-            renEl.textContent = 'Equivale a ' + pctRenda.toFixed(1) + '% da sua renda registrada';
+          const cdiMes = Math.pow(1 + (Number(estado.cdiAtual) || 13.15) / 100, 1 / 12) - 1;
+          if (ccEstado.periodo === 'meses' && qtd > 1 && alvo > 0) {
+            const rendEst = aporte * cdiMes * ((qtd * (qtd - 1)) / 2);
+            renEl.textContent = '📈 Em 100% do CDI rende ~' + fmtBRL(rendEst) + ' no período';
           } else {
             renEl.textContent = '';
           }
         }
       };
-      /* ==================== MODO INFANTIL (5 TEMAS SEM GÊNERO) ==================== */
+      /* ==================== MODO INFANTIL (5 TEMAS + TRILHAS) ==================== */
       const TEMAS_INFANTIS = {
-        criativo: { nome: 'Criativo', icone: '🎨', classeBody: 'infantil-criativo', metaAba: 'Estúdio dos Sonhos', tituloAba: 'Tire suas ideias do papel', metaLabel: 'SONHO ATUAL', metaAcao: '+ Guardar para o sonho', tarefasAba: 'Conquistas Criativas', aprenderAba: 'Trilhas Criativas' },
-        negocios: { nome: 'Negócios', icone: '💼', classeBody: 'infantil-negocios', metaAba: 'Projeto & Capital', tituloAba: 'Planeje, invista e cresça', metaLabel: 'PROJETO ALVO', metaAcao: '+ Aportar no projeto', tarefasAba: 'Metas & Entregas', aprenderAba: 'Trilhas de Negócios' },
-        aventura: { nome: 'Aventura', icone: '🧭', classeBody: 'infantil-aventura', metaAba: 'Mapa do Tesouro', tituloAba: 'Cada moeda é um passo na jornada', metaLabel: 'TESOURO DA JORNADA', metaAcao: '+ Guardar no baú', tarefasAba: 'Missões & Desafios', aprenderAba: 'Trilhas de Aventura' },
-        gamer:    { nome: 'Gamer',    icone: '🕹️', classeBody: 'infantil-gamer',    metaAba: 'Upgrade & Loot', tituloAba: 'Suba de nível com estratégia', metaLabel: 'UPGRADE ALVO', metaAcao: '+ Farmar moedas', tarefasAba: 'Quests Diárias', aprenderAba: 'Trilhas Gamer' },
-        fantasia: { nome: 'Fantasia', icone: '✨', classeBody: 'infantil-fantasia', metaAba: 'Desejos Reais', tituloAba: 'Construa seu reino passo a passo', metaLabel: 'DESEJO ENCANTADO', metaAcao: '+ Guardar cristais', tarefasAba: 'Feitos & Provas', aprenderAba: 'Trilhas de Fantasia' }
+        criativo: { nome: 'Criativo', icone: '🎨', classe: 'infantil-criativo', aba3: '🏆 Missões', aba4: '🧠 Trilhas de aprendizagem', verboMeta: 'criando seu sonho', textoBarra: 'Pinceladas rumo ao objetivo' },
+        negocios: { nome: 'Negócios', icone: '💡', classe: 'infantil-negocios', aba3: '🏆 Missões', aba4: '🧠 Trilhas de aprendizagem', verboMeta: 'investindo no seu projeto', textoBarra: 'Evolução da sua meta' },
+        aventura: { nome: 'Aventura', icone: '🧭', classe: 'infantil-aventura', aba3: '🏆 Missões', aba4: '🧠 Trilhas de aprendizagem', verboMeta: 'subindo a trilha', textoBarra: 'Caminho até o topo' },
+        gamer:    { nome: 'Gamer', icone: '🎮', classe: 'infantil-gamer', aba3: '🏆 Missões', aba4: '🧠 Trilhas de aprendizagem', verboMeta: 'acumulando XP', textoBarra: 'Barra de energia da conquista' },
+        fantasia: { nome: 'Fantasia', icone: '✨', classe: 'infantil-fantasia', aba3: '🏆 Missões', aba4: '🧠 Trilhas de aprendizagem', verboMeta: 'encantando seu sonho', textoBarra: 'Poção de progresso' }
       };
+      const DESAFIOS_SEMANAIS = [
+        { id: 'd1', titulo: 'Guardar uma moeda ou nota por 3 dias seguidos', estrelas: 2 },
+        { id: 'd2', titulo: 'Esperar 24h antes de pedir um doce ou brinquedo', estrelas: 2 },
+        { id: 'd3', titulo: 'Anotar tudo que ganhou e gastou na semana', estrelas: 1 },
+        { id: 'd4', titulo: 'Comparar o preço de 2 coisas antes de escolher', estrelas: 2 }
+      ];
+      const QUIZ_INFANTIL = [
+        { q: 'Você ganhou R$ 20. Qual é uma atitude esperta?', opts: ['Gastar tudo na hora', 'Guardar uma parte para um sonho', 'Esquecer onde colocou'], certa: 1, exp: 'Guardar um pouco ajuda seus sonhos maiores a virarem realidade!' },
+        { q: 'Qual é a diferença entre precisar e querer?', opts: ['Precisar é essencial; querer é um desejo', 'São exatamente a mesma coisa', 'Só adultos têm isso'], certa: 0, exp: 'Saber diferenciar ajuda a escolher melhor onde usar sua mesada!' },
+        { q: 'Para juntar mais rápido para um sonho, o que ajuda?', opts: ['Gastar tudo em coisas pequenas', 'Guardar um pouquinho toda semana', 'Nunca olhar a meta'], certa: 1, exp: 'Pequenos valores somados crescem muito mais rápido do que parece!' }
+      ];
       function ehPerfilInfantil() {
         const p = obterPerfilAtivo();
-        return !!(p && p.papel === 'INFANTIL' && !(estado.combinado && estado.combinado.ativo));
+        return !!(p && p.papel === 'INFANTIL' && !estado.combinado.ativo);
       }
-      function obterTemaInfantil(perfil) {
-        const p = perfil || obterPerfilAtivo();
+      function obterTemaInfantil(p) {
         const chave = (p && p.temaInfantil && TEMAS_INFANTIS[p.temaInfantil]) ? p.temaInfantil : 'aventura';
         return { chave: chave, dados: TEMAS_INFANTIS[chave] };
-      }
-      function aplicarModoInfantilUI() {
-        const ativo = ehPerfilInfantil();
-        const barraAdulta = document.getElementById('barra-abas');
-        const barraInfantil = document.getElementById('barra-abas-infantil');
-        Object.keys(TEMAS_INFANTIS).forEach(function (k) {
-          document.body.classList.remove(TEMAS_INFANTIS[k].classeBody);
-        });
-        if (!ativo) {
-          estado.menuTemaInfAberto = false;
-          document.body.classList.remove('modo-infantil');
-          if (barraAdulta) barraAdulta.style.display = 'flex';
-          if (barraInfantil) barraInfantil.style.display = 'none';
-          window.trocarAba(estado.abaAtiva || 'resumo');
-          return;
-        }
-        const temaInfo = obterTemaInfantil();
-        document.body.classList.add('modo-infantil', temaInfo.dados.classeBody);
-        if (barraAdulta) barraAdulta.style.display = 'none';
-        if (barraInfantil) barraInfantil.style.display = 'flex';
-        const btnTarefas = document.getElementById('aba-inf-penultima');
-        const btnAprender = document.getElementById('aba-inf-ultima');
-        if (btnTarefas) btnTarefas.innerHTML = '🏆 ' + esc(temaInfo.dados.tarefasAba);
-        if (btnAprender) btnAprender.innerHTML = '🧠 ' + esc(temaInfo.dados.aprenderAba);
-        const abasValidas = ['inf-mesada', 'inf-sonhos', 'inf-tarefas', 'inf-aprender'];
-        if (abasValidas.indexOf(estado.abaInfantilAtiva) === -1) {
-          estado.abaInfantilAtiva = 'inf-mesada';
-        }
-        window.trocarAbaInfantil(estado.abaInfantilAtiva);
       }
       window.toggleMenuTemaInfantil = function () {
         estado.menuTemaInfAberto = !estado.menuTemaInfAberto;
         renderTopo();
+      };
+      function aplicarModoInfantilUI() {
+        const ativo = ehPerfilInfantil();
+        const body = document.body;
+        body.classList.remove('modo-infantil', 'infantil-criativo', 'infantil-negocios', 'infantil-aventura', 'infantil-gamer', 'infantil-fantasia');
+        const navAdulto = document.getElementById('barra-abas');
+        const navInf = document.getElementById('barra-abas-infantil');
+        if (ativo) {
+          const p = obterPerfilAtivo();
+          const tema = obterTemaInfantil(p);
+          body.classList.add('modo-infantil', tema.dados.classe);
+          if (navAdulto) navAdulto.style.display = 'none';
+          if (navInf) navInf.style.display = 'flex';
+          const btn3 = document.getElementById('aba-inf-penultima');
+          const btn4 = document.getElementById('aba-inf-ultima');
+          if (btn3) btn3.textContent = tema.dados.aba3;
+          if (btn4) btn4.textContent = tema.dados.aba4;
+          document.querySelectorAll('#barra-abas-infantil .aba-pill').forEach(function (btn) {
+            btn.classList.toggle('ativa', btn.dataset.abaInf === estado.abaInfantilAtiva);
+          });
+          document.querySelectorAll('.painel-aba').forEach(function (sec) {
+            sec.classList.toggle('ativo', sec.id === 'painel-' + estado.abaInfantilAtiva);
+          });
+        } else {
+          estado.menuTemaInfAberto = false;
+          if (navAdulto) navAdulto.style.display = 'flex';
+          if (navInf) navInf.style.display = 'none';
+          document.querySelectorAll('#barra-abas .aba-pill').forEach(function (btn) {
+            btn.classList.toggle('ativa', btn.dataset.aba === estado.abaAtiva);
+          });
+          document.querySelectorAll('.painel-aba').forEach(function (sec) {
+            sec.classList.toggle('ativo', sec.id === 'painel-' + estado.abaAtiva);
+          });
+        }
+      }
+      window.trocarAbaInfantil = function (aba) {
+        estado.abaInfantilAtiva = aba;
+        estado.menuTemaInfAberto = false;
+        aplicarModoInfantilUI();
+        renderAbaInfantilAtual();
       };
       window.trocarTemaInfantil = function (chave) {
         const p = obterPerfilAtivo();
@@ -3898,365 +4156,413 @@
         p.temaInfantil = chave;
         estado.menuTemaInfAberto = false;
         persistirTudo();
-        aplicarModoInfantilUI();
         renderTopo();
-        mostrarToast('Tema ' + TEMAS_INFANTIS[chave].nome + ' ativado!');
-      };
-      window.trocarAbaInfantil = function (abaInf) {
-        estado.abaInfantilAtiva = abaInf;
-        document.querySelectorAll('#barra-abas-infantil .aba-pill').forEach(function (btn) {
-          btn.classList.toggle('ativa', btn.dataset.abaInf === abaInf);
-        });
-        document.querySelectorAll('.painel-aba').forEach(function (sec) {
-          sec.classList.toggle('ativo', sec.id === 'painel-' + abaInf);
-        });
+        aplicarModoInfantilUI();
         renderAbaInfantilAtual();
+        mostrarToast('Tema "' + TEMAS_INFANTIS[chave].nome + '" ativado!');
       };
-      function renderAbaInfantilAtual() {
-        if (!ehPerfilInfantil()) return;
-        if (estado.abaInfantilAtiva === 'inf-mesada') renderInfMesada();
-        else if (estado.abaInfantilAtiva === 'inf-sonhos') renderInfSonhos();
-        else if (estado.abaInfantilAtiva === 'inf-tarefas') renderInfTarefas();
-        else if (estado.abaInfantilAtiva === 'inf-aprender') renderInfAprender();
+      function obterEstrelas(pid) {
+        return Number(estado.estrelasInfantis[pid]) || 0;
       }
-      function obterEstrelasPerfil(perfilId) {
-        return Number(estado.estrelasInfantis[perfilId]) || 0;
-      }
-      function adicionarEstrelasPerfil(perfilId, qtd) {
-        const atual = obterEstrelasPerfil(perfilId);
-        estado.estrelasInfantis[perfilId] = Math.max(0, atual + (Number(qtd) || 0));
+      function adicionarEstrelas(pid, qtd) {
+        estado.estrelasInfantis[pid] = Math.max(0, obterEstrelas(pid) + qtd);
       }
       function renderInfMesada() {
         const sec = document.getElementById('painel-inf-mesada');
+        if (!sec) return;
         const p = obterPerfilAtivo();
-        if (!sec || !p) return;
         const tema = obterTemaInfantil(p).dados;
-        const carteiras = estado.carteiras.filter(function (w) { return w.perfilId === p.id; });
+        const carteiras = filtrarPorVisao(estado.carteiras);
         const saldo = carteiras.reduce(function (s, w) { return s + (Number(w.saldo) || 0); }, 0);
-        const estrelas = obterEstrelasPerfil(p.id);
-        const sonhos = estado.metas.filter(function (m) { return m.perfilId === p.id; });
-        const gastoHoje = estado.gastos.filter(function (g) { return g.perfilId === p.id && g.data === hojeISO(); })
-          .reduce(function (s, g) { return s + (Number(g.valor) || 0); }, 0);
-        const sonhoPrincipal = sonhos[0] || null;
-        let sonhoHTML = '';
-        if (sonhoPrincipal) {
-          const atualS = Number(sonhoPrincipal.valorAtual) || 0;
-          const alvoS = Math.max(1, Number(sonhoPrincipal.valorAlvo) || 1);
-          const pctS = Math.min(100, (atualS / alvoS) * 100);
-          sonhoHTML = '<div class="inf-visual-meta">' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:800;">' +
-            '<span>🎯 ' + esc(sonhoPrincipal.nome) + '</span><span>' + pctS.toFixed(0) + '%</span></div>' +
-            '<div class="barra-meta-unica" style="margin-top:6px;"><div class="barra-meta-fill ' + (pctS >= 100 ? 'concluida' : '') + '" style="width:' + pctS + '%;"></div></div>' +
-            '<div style="font-size:11px;opacity:0.8;margin-top:5px;">' + fmtBRL(atualS) + ' de ' + fmtBRL(alvoS) + '</div>' +
-            '</div>';
-        }
-        sec.innerHTML =
-          '<div class="aba-cabecalho">' +
-          '<div class="aba-kicker"><span>' + tema.icone + '</span><span>MODO INFANTIL • ' + esc(tema.nome.toUpperCase()) + '</span></div>' +
-          '<h1 class="aba-titulo-grande">Oi, ' + esc(p.nome) + '!<span class="aba-titulo-destaque">Seu espaço de conquistas</span></h1>' +
+        const gastos = filtrarPorVisao(estado.gastos);
+        const estrelas = obterEstrelas(p.id);
+        let html = '<div class="aba-cabecalho">' +
+          '<div class="aba-kicker"><span>' + tema.icone + '</span><span>MINHA MESADA</span></div>' +
+          '<h1 class="aba-titulo-grande">Seu dinheirinho,<span class="aba-titulo-destaque">suas escolhas</span></h1>' +
           '</div>' +
           '<div class="super-card">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-          '<div><div style="font-size:11px;font-weight:800;opacity:0.7;">SALDO DISPONÍVEL</div>' +
-          '<div style="font-size:26px;font-weight:900;color:var(--inf-acento, var(--acento-texto));">' + fmtBRL(saldo) + '</div></div>' +
-          '<div style="text-align:right;"><div style="font-size:11px;font-weight:800;opacity:0.7;">ESTRELAS</div>' +
-          '<div style="font-size:22px;font-weight:900;color:#f59e0b;">⭐ ' + estrelas + '</div></div>' +
+          '<div><div style="font-size:11px;font-weight:800;opacity:0.7;">TENHO AGORA</div><div style="font-size:28px;font-weight:900;color:var(--inf-acento, var(--acento-texto));">' + fmtBRL(saldo) + '</div></div>' +
+          '<div style="text-align:right;"><div style="font-size:11px;font-weight:800;opacity:0.7;">MINHAS ESTRELAS</div><div style="font-size:22px;font-weight:900;color:#f59e0b;">⭐ ' + estrelas + '</div></div>' +
           '</div>' +
-          '<div style="font-size:12px;opacity:0.78;margin-top:8px;">Gasto hoje: <strong>' + fmtBRL(gastoHoje) + '</strong> • Sonhos ativos: <strong>' + sonhos.length + '</strong></div>' +
-          sonhoHTML +
           '<div style="display:flex;gap:8px;margin-top:12px;">' +
-          '<button type="button" class="btn-acao-primario" style="margin-top:0;flex:1;padding:10px;background:linear-gradient(135deg,var(--inf-acento,var(--acento)),var(--inf-acento-2,var(--acento-2)));" onclick="window.abrirModalNovoLancamento(\'renda\')">+ Ganhei</button>' +
-          '<button type="button" class="btn-acao-secundario" style="margin-top:0;flex:1;padding:10px;" onclick="window.abrirModalNovoLancamento(\'gasto\')">- Gastei</button>' +
-          '</div></div>';
+          '<button type="button" class="btn-acao-primario" style="margin-top:0;flex:1;padding:10px;font-size:13px;" onclick="window.abrirModalGastoInf()">➖ Usei dinheiro</button>' +
+          '<button type="button" class="btn-acao-secundario" style="margin-top:0;flex:1;padding:10px;font-size:13px;" onclick="window.abrirModalGanhoInf()">➕ Ganhei dinheiro</button>' +
+          '</div></div>' +
+          '<div class="super-card">' +
+          '<div style="font-weight:800;font-size:15px;margin-bottom:8px;">Últimas coisas que fiz</div>';
+        if (gastos.length === 0) {
+          html += '<div style="font-size:13px;opacity:0.75;">Ainda não há gastos registrados. Toque em "Usei dinheiro" quando comprar algo.</div>';
+        } else {
+          html += gastos.slice().reverse().slice(0, 6).map(function (g) {
+            return '<div style="display:flex;justify-content:space-between;font-size:13px;padding:6px 0;border-bottom:1px solid rgba(148,163,184,0.18);">' +
+              '<span>' + esc(g.descricao) + '</span><strong style="color:#ef4444;">- ' + fmtBRL(g.valor) + '</strong></div>';
+          }).join('');
+        }
+        html += '</div>';
+        sec.innerHTML = html;
       }
+      window.abrirModalGastoInf = function () {
+        document.getElementById('modal-geral-titulo').textContent = '➖ Usei meu dinheiro';
+        document.getElementById('modal-geral-corpo').innerHTML =
+          '<label class="campo-lbl">Com o que você usou?</label><input type="text" id="inf-g-desc" class="campo-input" placeholder="Ex: Lanche, figurinhas, jogo..." />' +
+          '<label class="campo-lbl">Quanto foi? (R$)</label><input type="number" id="inf-g-val" class="campo-input" step="0.01" placeholder="5,00" />' +
+          '<button type="button" class="btn-acao-primario" onclick="window.salvarGastoInf()">Registrar</button>';
+        window.abrirModal('modal-geral');
+      };
+      window.salvarGastoInf = function () {
+        const p = obterPerfilAtivo();
+        const desc = (document.getElementById('inf-g-desc').value || '').trim();
+        const val = parseFloat(document.getElementById('inf-g-val').value) || 0;
+        if (!desc || val <= 0) { mostrarToast('Conte o que foi e o valor'); return; }
+        estado.gastos.push({ id: novoId(), perfilId: p.id, descricao: desc, valor: val, categoria: 'Mesada', formaPagamento: 'Mesada', data: hojeISO() });
+        ajustarSaldoCarteira(p.id, -val);
+        persistirTudo();
+        window.fecharModal('modal-geral');
+        renderTudo();
+        mostrarToast('Anotado!');
+      };
+      window.abrirModalGanhoInf = function () {
+        document.getElementById('modal-geral-titulo').textContent = '➕ Ganhei dinheiro';
+        document.getElementById('modal-geral-corpo').innerHTML =
+          '<label class="campo-lbl">De onde veio?</label><input type="text" id="inf-r-desc" class="campo-input" placeholder="Ex: Mesada, presente, tarefa..." />' +
+          '<label class="campo-lbl">Quanto ganhou? (R$)</label><input type="number" id="inf-r-val" class="campo-input" step="0.01" placeholder="10,00" />' +
+          '<button type="button" class="btn-acao-primario" onclick="window.salvarGanhoInf()">Guardar na Mesada</button>';
+        window.abrirModal('modal-geral');
+      };
+      window.salvarGanhoInf = function () {
+        const p = obterPerfilAtivo();
+        const desc = (document.getElementById('inf-r-desc').value || '').trim();
+        const val = parseFloat(document.getElementById('inf-r-val').value) || 0;
+        if (!desc || val <= 0) { mostrarToast('Preencha de onde veio e o valor'); return; }
+        estado.rendas.push({ id: novoId(), perfilId: p.id, descricao: desc, valor: val, categoria: 'Mesada', data: hojeISO() });
+        ajustarSaldoCarteira(p.id, val);
+        persistirTudo();
+        window.fecharModal('modal-geral');
+        renderTudo();
+        mostrarToast('Oba! Valor adicionado!');
+      };
       function renderInfSonhos() {
         const sec = document.getElementById('painel-inf-sonhos');
+        if (!sec) return;
         const p = obterPerfilAtivo();
-        if (!sec || !p) return;
-        const tema = obterTemaInfantil(p).dados;
-        const sonhos = estado.metas.filter(function (m) { return m.perfilId === p.id; });
+        const temaObj = obterTemaInfantil(p);
+        const tema = temaObj.dados;
+        const metas = filtrarPorVisao(estado.metas);
         let html = '<div class="aba-cabecalho">' +
-          '<div class="aba-kicker"><span>' + tema.icone + '</span><span>' + esc(tema.metaAba.toUpperCase()) + '</span></div>' +
-          '<h1 class="aba-titulo-grande">' + esc(tema.tituloAba) + '<span class="aba-titulo-destaque">um passo de cada vez</span></h1>' +
+          '<div class="aba-kicker"><span>' + tema.icone + '</span><span>MEUS SONHOS</span></div>' +
+          '<h1 class="aba-titulo-grande">Juntando aos poucos<span class="aba-titulo-destaque">fica mais divertido</span></h1>' +
           '</div>';
-        if (sonhos.length === 0) {
-          html += '<div class="super-card" style="text-align:center;padding:24px;"><div style="font-weight:800;">Nenhum sonho cadastrado ainda</div><div style="font-size:12px;opacity:0.75;margin-top:4px;">Toque no botão + para criar seu primeiro objetivo!</div></div>';
+        if (metas.length === 0) {
+          html += '<div class="super-card" style="text-align:center;padding:24px;"><div style="font-weight:800;">Qual é o seu próximo sonho?</div><div style="font-size:12px;opacity:0.75;margin-top:4px;">Toque no botão + para criar seu primeiro sonho.</div></div>';
         } else {
-          sonhos.forEach(function (m) {
+          metas.forEach(function (m) {
             const atual = Number(m.valorAtual) || 0;
             const alvo = Math.max(1, Number(m.valorAlvo) || 1);
             const pct = Math.min(100, (atual / alvo) * 100);
             html += '<div class="super-card">' +
-              '<div style="font-size:10px;font-weight:800;opacity:0.65;text-transform:uppercase;">' + esc(tema.metaLabel) + '</div>' +
-              '<div style="font-size:16px;font-weight:800;margin-top:2px;">🎯 ' + esc(m.nome) + '</div>' +
-              '<div style="font-size:12px;opacity:0.78;margin-top:2px;">' + fmtBRL(atual) + ' de ' + fmtBRL(alvo) + ' (' + pct.toFixed(0) + '%)</div>' +
-              '<div class="barra-meta-unica"><div class="barra-meta-fill ' + (pct >= 100 ? 'concluida' : '') + '" style="width:' + pct + '%;"></div></div>' +
-              '<button type="button" class="btn-acao-primario" style="padding:10px;background:linear-gradient(135deg,var(--inf-acento,var(--acento)),var(--inf-acento-2,var(--acento-2)));" onclick="window.abrirAporteMeta(\'' + m.id + '\')">' + esc(tema.metaAcao) + '</button>' +
-              '</div>';
+              '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+              '<div style="font-size:17px;font-weight:900;">' + tema.icone + ' ' + esc(m.nome) + '</div>' +
+              '<span class="papel-pill">' + pct.toFixed(0) + '%</span>' +
+              '</div>' +
+              '<div style="font-size:13px;opacity:0.8;margin-top:4px;">Já tenho <strong>' + fmtBRL(atual) + '</strong> de <strong>' + fmtBRL(alvo) + '</strong></div>' +
+              '<div class="inf-visual-meta">' +
+              '<div style="font-size:11px;font-weight:800;margin-bottom:4px;">' + tema.textoBarra + ' • ' + tema.verboMeta + '</div>' +
+              '<div class="barra-meta-unica" style="margin-top:4px;"><div class="barra-meta-fill ' + (pct >= 100 ? 'concluida' : '') + '" style="width:' + pct + '%;background:linear-gradient(90deg, var(--inf-acento, var(--acento)), var(--inf-acento-2, var(--acento-2)));"></div></div>' +
+              '</div>' +
+              '<div style="display:flex;gap:8px;margin-top:10px;">' +
+              '<button type="button" class="btn-acao-primario" style="margin-top:0;flex:1;padding:10px;font-size:12px;" onclick="window.abrirGuardarSonhoInf(\'' + m.id + '\')">+ Guardar aqui</button>' +
+              '</div></div>';
           });
         }
         sec.innerHTML = html;
       }
+      window.abrirModalNovoSonhoInf = function () {
+        document.getElementById('modal-geral-titulo').textContent = '✨ Novo Sonho';
+        document.getElementById('modal-geral-corpo').innerHTML =
+          '<label class="campo-lbl">O que você quer conquistar?</label><input type="text" id="inf-s-nome" class="campo-input" placeholder="Ex: Jogo, Livro, Bicicleta..." />' +
+          '<label class="campo-lbl">Quanto custa? (R$)</label><input type="number" id="inf-s-alvo" class="campo-input" step="0.01" placeholder="100,00" />' +
+          '<button type="button" class="btn-acao-primario" onclick="window.salvarNovoSonhoInf()">Criar Sonho</button>';
+        window.abrirModal('modal-geral');
+      };
+      window.salvarNovoSonhoInf = function () {
+        const p = obterPerfilAtivo();
+        const nome = (document.getElementById('inf-s-nome').value || '').trim();
+        const alvo = parseFloat(document.getElementById('inf-s-alvo').value) || 0;
+        if (!nome || alvo <= 0) { mostrarToast('Conte qual é o sonho e o valor'); return; }
+        estado.metas.push({ id: novoId(), perfilId: p.id, nome: nome, valorAtual: 0, valorAlvo: alvo, prazo: '' });
+        persistirTudo();
+        window.fecharModal('modal-geral');
+        renderTudo();
+        mostrarToast('Sonho criado!');
+      };
+      window.abrirGuardarSonhoInf = function (metaId) {
+        document.getElementById('modal-geral-titulo').textContent = 'Guardar no meu sonho';
+        document.getElementById('modal-geral-corpo').innerHTML =
+          '<label class="campo-lbl">Quanto quer guardar? (R$)</label><input type="number" id="inf-gs-val" class="campo-input" step="0.01" placeholder="5,00" />' +
+          '<button type="button" class="btn-acao-primario" onclick="window.salvarGuardarSonhoInf(\'' + metaId + '\')">Guardar</button>';
+        window.abrirModal('modal-geral');
+      };
+      window.salvarGuardarSonhoInf = function (metaId) {
+        const p = obterPerfilAtivo();
+        const val = parseFloat(document.getElementById('inf-gs-val').value) || 0;
+        const m = estado.metas.find(function (x) { return x.id === metaId; });
+        if (!m || val <= 0) { mostrarToast('Digite um valor válido'); return; }
+        m.valorAtual = (Number(m.valorAtual) || 0) + val;
+        ajustarSaldoCarteira(p.id, -val);
+        adicionarEstrelas(p.id, 1);
+        persistirTudo();
+        window.fecharModal('modal-geral');
+        renderTudo();
+        mostrarToast('Boa! Você ganhou +1 estrela ⭐');
+      };
       function renderInfTarefas() {
         const sec = document.getElementById('painel-inf-tarefas');
+        if (!sec) return;
         const p = obterPerfilAtivo();
-        if (!sec || !p) return;
         const tema = obterTemaInfantil(p).dados;
         const tarefas = estado.tarefasInfantis.filter(function (t) { return t.perfilId === p.id; });
-        const pendentesAprovacao = tarefas.filter(function (t) { return t.status === 'aguardando_aprovacao'; });
-        const disponiveis = tarefas.filter(function (t) { return t.status === 'disponivel'; });
-        const aprovadas = tarefas.filter(function (t) { return t.status === 'aprovada'; });
+        const desafiosFeitos = estado.desafiosInfantis[p.id] || {};
         let html = '<div class="aba-cabecalho">' +
-          '<div class="aba-kicker"><span>' + tema.icone + '</span><span>' + esc(tema.tarefasAba.toUpperCase()) + '</span></div>' +
-          '<h1 class="aba-titulo-grande">Ganhe estrelas,<span class="aba-titulo-destaque">conquiste prêmios</span></h1>' +
-          '</div>' +
-          '<div class="super-card" style="display:flex;justify-content:space-between;align-items:center;">' +
-          '<div><div style="font-size:11px;font-weight:800;opacity:0.7;">SEU SALDO DE ESTRELAS</div>' +
-          '<div style="font-size:24px;font-weight:900;color:#f59e0b;">⭐ ' + obterEstrelasPerfil(p.id) + '</div></div>' +
-          '<button type="button" class="btn-acao-secundario" style="margin-top:0;width:auto;padding:8px 12px;" onclick="window.abrirModalTarefasAdm()">⚙️ Gerenciar (ADM)</button>' +
+          '<div class="aba-kicker"><span>' + tema.icone + '</span><span>TRILHA DE MISSÕES</span></div>' +
+          '<h1 class="aba-titulo-grande">Avance passo a passo<span class="aba-titulo-destaque">e ganhe recompensas</span></h1>' +
           '</div>';
-        if (pendentesAprovacao.length > 0) {
-          html += '<div class="super-card"><div style="font-size:12px;font-weight:800;color:#f59e0b;margin-bottom:6px;">⏳ AGUARDANDO APROVAÇÃO DO ADM (' + pendentesAprovacao.length + ')</div>' +
-            pendentesAprovacao.map(function (t) {
-              return '<div style="padding:8px 0;border-bottom:1px dashed rgba(148,163,184,0.25);font-size:13px;font-weight:700;">' + esc(t.titulo) + ' • +' + (Number(t.estrelas) || 1) + ' ⭐</div>';
-            }).join('') + '</div>';
-        }
-        if (disponiveis.length === 0 && pendentesAprovacao.length === 0) {
-          html += '<div class="super-card" style="text-align:center;padding:24px;"><div style="font-weight:800;">Nenhuma missão cadastrada ainda</div><div style="font-size:12px;opacity:0.75;margin-top:4px;">Um perfil ADM pode criar missões em Configurações → Tarefas e aprovações (ADM).</div></div>';
-        } else {
-          disponiveis.forEach(function (t) {
-            html += '<div class="super-card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;">' +
-              '<div><div style="font-weight:800;font-size:15px;">🏆 ' + esc(t.titulo) + '</div>' +
-              '<div style="font-size:12px;opacity:0.75;">Recompensa: <strong>+' + (Number(t.estrelas) || 1) + ' ⭐</strong></div></div>' +
-              '<button type="button" class="btn-acao-primario" style="margin-top:0;width:auto;padding:9px 13px;font-size:12px;background:linear-gradient(135deg,var(--inf-acento,var(--acento)),var(--inf-acento-2,var(--acento-2)));" onclick="window.marcarTarefaConcluidaInfantil(\'' + t.id + '\')">Concluir</button>' +
-              '</div>';
+        if (tarefas.length > 0) {
+          html += '<div class="super-card">' +
+            '<div style="font-weight:800;font-size:15px;margin-bottom:10px;">🗺️ Sua trilha de missões</div>';
+          tarefas.forEach(function (t, i) {
+            const anteriorFeita = i === 0 || tarefas[i - 1].status === 'aprovada' || tarefas[i - 1].status === 'feita';
+            const clsNo = t.status === 'aprovada' ? '' : (anteriorFeita ? 'atual' : 'bloqueada');
+            const iconeStatus = t.status === 'aprovada' ? '✅' : (t.status === 'feita' ? '⏳' : (anteriorFeita ? '⭐' : '🔒'));
+            const stTexto = t.status === 'aprovada'
+              ? '<span style="font-size:11px;color:#10b981;font-weight:800;">Concluída e aprovada!</span>'
+              : (t.status === 'feita'
+                ? '<span style="font-size:11px;color:#f59e0b;font-weight:800;">Aguardando aprovação</span>'
+                : (anteriorFeita
+                  ? '<button type="button" onclick="window.marcarTarefaFeitaInf(\'' + t.id + '\')" style="background:var(--inf-acento,var(--acento));color:#fff;border:none;border-radius:10px;padding:6px 12px;font-size:11px;font-weight:800;cursor:pointer;">Marcar como feita</button>'
+                  : '<span style="font-size:11px;opacity:0.65;">Complete a missão anterior</span>'));
+            html += '<div class="trilha-no ' + clsNo + '">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+              '<div><div style="font-weight:800;font-size:14px;">' + iconeStatus + ' Etapa ' + (i + 1) + ': ' + esc(t.titulo) + '</div>' +
+              '<div style="font-size:11px;opacity:0.75;">Recompensa: ' + fmtBRL(t.recompensa || 0) + ' • ⭐ +' + (t.estrelas || 1) + '</div></div>' +
+              stTexto +
+              '</div></div>';
           });
+          html += '</div>';
+        } else {
+          html += '<div class="super-card" style="text-align:center;padding:18px;">' +
+            '<div style="font-weight:800;font-size:14px;">Nenhuma missão criada ainda</div>' +
+            '<div style="font-size:12px;opacity:0.75;margin-top:4px;">Um responsável pode criar missões em ⚙️ Configurações → Tarefas e aprovações (ADM).</div>' +
+            '</div>';
         }
-        if (aprovadas.length > 0) {
-          html += '<div style="font-size:12px;opacity:0.75;text-align:center;margin-top:6px;">✅ ' + aprovadas.length + ' missão(ões) aprovada(s)</div>';
-        }
+        html += '<div class="super-card">' +
+          '<div style="font-weight:800;font-size:15px;margin-bottom:8px;">🏅 Desafios da semana</div>';
+        DESAFIOS_SEMANAIS.forEach(function (d) {
+          const feito = !!desafiosFeitos[d.id];
+          html += '<div class="trilha-no ' + (feito ? '' : 'atual') + '" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+            '<div><div style="font-weight:800;font-size:13px;">' + (feito ? '✅ ' : '🎯 ') + esc(d.titulo) + '</div><div style="font-size:11px;opacity:0.7;">Vale ⭐ +' + d.estrelas + '</div></div>' +
+            (feito
+              ? '<span style="font-size:11px;color:#10b981;font-weight:800;">Concluído!</span>'
+              : '<button type="button" onclick="window.concluirDesafioInf(\'' + d.id + '\',' + d.estrelas + ')" style="background:var(--inf-acento,var(--acento));color:#fff;border:none;border-radius:10px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer;">Concluir</button>') +
+            '</div>';
+        });
+        html += '</div>';
         sec.innerHTML = html;
       }
-      window.marcarTarefaConcluidaInfantil = function (tarefaId) {
-        const t = estado.tarefasInfantis.find(function (x) { return x.id === tarefaId; });
+      window.marcarTarefaFeitaInf = function (id) {
+        const t = estado.tarefasInfantis.find(function (x) { return x.id === id; });
         if (!t) return;
-        t.status = 'aguardando_aprovacao';
+        t.status = 'feita';
         persistirTudo();
         renderInfTarefas();
-        mostrarToast('Enviado para aprovação do ADM!');
+        mostrarToast('Missão enviada para aprovação!');
       };
-      window.abrirModalTarefasAdm = function () {
-        const perfisInf = estado.perfis.filter(function (pf) { return pf.papel === 'INFANTIL'; });
-        const opInf = perfisInf.map(function (pf) {
-          return '<option value="' + pf.id + '">' + esc(pf.nome) + '</option>';
-        }).join('');
-        const pendentes = estado.tarefasInfantis.filter(function (t) { return t.status === 'aguardando_aprovacao'; });
-        let pendHTML = '<div style="font-size:12px;font-weight:800;margin-top:14px;margin-bottom:6px;">PENDENTES DE APROVAÇÃO (' + pendentes.length + ')</div>';
-        if (pendentes.length === 0) {
-          pendHTML += '<div style="font-size:12px;opacity:0.7;">Nenhuma tarefa aguardando aprovação.</div>';
-        } else {
-          pendHTML += pendentes.map(function (t) {
-            const pf = estado.perfis.find(function (x) { return x.id === t.perfilId; });
-            return '<div class="super-card" style="padding:10px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
-              '<div><div style="font-weight:800;font-size:13px;">' + esc(t.titulo) + '</div>' +
-              '<div style="font-size:11px;opacity:0.75;">' + esc(pf ? pf.nome : 'Perfil') + ' • +' + (Number(t.estrelas) || 1) + ' ⭐</div></div>' +
-              '<div style="display:flex;gap:6px;">' +
-              '<button type="button" onclick="window.aprovarTarefaAdm(\'' + t.id + '\')" style="background:#10b981;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer;">Aprovar</button>' +
-              '<button type="button" onclick="window.rejeitarTarefaAdm(\'' + t.id + '\')" style="background:#ef4444;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer;">Rejeitar</button>' +
-              '</div></div>';
-          }).join('');
+      window.concluirDesafioInf = function (id, estrelas) {
+        const p = obterPerfilAtivo();
+        if (!estado.desafiosInfantis[p.id]) estado.desafiosInfantis[p.id] = {};
+        if (estado.desafiosInfantis[p.id][id]) return;
+        estado.desafiosInfantis[p.id][id] = true;
+        adicionarEstrelas(p.id, estrelas);
+        persistirTudo();
+        renderInfTarefas();
+        mostrarToast('Você ganhou +' + estrelas + ' estrela(s) ⭐');
+      };
+      function renderInfAprender() {
+        const sec = document.getElementById('painel-inf-aprender');
+        if (!sec) return;
+        const p = obterPerfilAtivo();
+        const tema = obterTemaInfantil(p).dados;
+        const estQuiz = estado.quizInfantil[p.id] || { idx: 0, concluido: false };
+        const qIdx = Math.min(QUIZ_INFANTIL.length - 1, estQuiz.idx || 0);
+        const hoje = hojeISO();
+        const estDiario = estado.trilhaDiariaInf[p.id] || {};
+        const fezHoje = estDiario.ultimaData === hoje;
+        const sequencia = Number(estDiario.sequencia) || 0;
+        let html = '<div class="aba-cabecalho">' +
+          '<div class="aba-kicker"><span>' + tema.icone + '</span><span>TRILHAS DE APRENDIZAGEM</span></div>' +
+          '<h1 class="aba-titulo-grande">Aprenda brincando<span class="aba-titulo-destaque">todos os dias</span></h1>' +
+          '</div>' +
+          '<div class="super-card">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">' +
+          '<div><div style="font-weight:800;font-size:15px;">🧠 Mini-trilha diária</div><div style="font-size:11px;opacity:0.75;">Sequência atual: <strong>' + sequencia + ' dia(s)</strong></div></div>' +
+          '<span class="papel-pill">' + (fezHoje ? 'FEITO HOJE ✅' : 'DISPONÍVEL') + '</span>' +
+          '</div>' +
+          '<div style="font-size:13px;opacity:0.85;margin-bottom:10px;">Dica rápida do dia: antes de gastar, pense por 10 segundos: "Isso me aproxima do meu sonho?"</div>' +
+          (fezHoje
+            ? '<div style="font-size:12px;color:#10b981;font-weight:800;">Volte amanhã para continuar sua sequência!</div>'
+            : '<button type="button" class="btn-acao-primario" style="margin-top:0;" onclick="window.concluirTrilhaDiariaInf()">Concluir trilha de hoje (+1 ⭐)</button>') +
+          '</div>' +
+          '<div class="super-card">' +
+          '<div style="font-weight:800;font-size:15px;margin-bottom:10px;">🗺️ Caminho do conhecimento</div>';
+        QUIZ_INFANTIL.forEach(function (item, idx) {
+          const feita = estQuiz.concluido || idx < qIdx;
+          const atual = !estQuiz.concluido && idx === qIdx;
+          html += '<div class="trilha-no ' + (atual ? 'atual' : (feita ? '' : 'bloqueada')) + '">' +
+            '<div style="font-weight:800;font-size:13px;">' + (feita ? '✅' : (atual ? '⭐' : '🔒')) + ' Fase ' + (idx + 1) + ' de ' + QUIZ_INFANTIL.length + '</div>' +
+            (atual
+              ? '<div style="font-size:14px;font-weight:700;margin:8px 0;">' + esc(item.q) + '</div>' +
+                item.opts.map(function (opt, i) {
+                  return '<button type="button" class="btn-acao-secundario" style="text-align:left;" onclick="window.responderQuizInf(' + i + ')">' + esc(opt) + '</button>';
+                }).join('')
+              : '<div style="font-size:11px;opacity:0.75;margin-top:2px;">' + (feita ? esc(item.exp) : 'Complete a fase anterior para desbloquear.') + '</div>') +
+            '</div>';
+        });
+        if (estQuiz.concluido) {
+          html += '<button type="button" class="btn-acao-secundario" onclick="window.reiniciarQuizInf()">Fazer a trilha novamente</button>';
         }
+        html += '</div>';
+        sec.innerHTML = html;
+      }
+      window.concluirTrilhaDiariaInf = function () {
+        const p = obterPerfilAtivo();
+        const hoje = hojeISO();
+        const atual = estado.trilhaDiariaInf[p.id] || { ultimaData: '', sequencia: 0 };
+        if (atual.ultimaData === hoje) return;
+        atual.ultimaData = hoje;
+        atual.sequencia = (Number(atual.sequencia) || 0) + 1;
+        estado.trilhaDiariaInf[p.id] = atual;
+        adicionarEstrelas(p.id, 1);
+        persistirTudo();
+        renderInfAprender();
+        mostrarToast('Trilha do dia concluída! +1 ⭐');
+      };
+      window.responderQuizInf = function (optIdx) {
+        const p = obterPerfilAtivo();
+        const estQuiz = estado.quizInfantil[p.id] || { idx: 0, concluido: false };
+        const q = QUIZ_INFANTIL[estQuiz.idx || 0];
+        if (optIdx === q.certa) {
+          adicionarEstrelas(p.id, 1);
+          mostrarToast('Acertou! ' + q.exp + ' (+1 ⭐)');
+          if ((estQuiz.idx || 0) < QUIZ_INFANTIL.length - 1) {
+            estQuiz.idx = (estQuiz.idx || 0) + 1;
+          } else {
+            estQuiz.concluido = true;
+          }
+          estado.quizInfantil[p.id] = estQuiz;
+          persistirTudo();
+          renderInfAprender();
+        } else {
+          mostrarToast('Quase! Tente outra resposta.');
+        }
+      };
+      window.reiniciarQuizInf = function () {
+        const p = obterPerfilAtivo();
+        estado.quizInfantil[p.id] = { idx: 0, concluido: false };
+        persistirTudo();
+        renderInfAprender();
+      };
+      /* ==================== PAINEL ADM DE TAREFAS INFANTIS ==================== */
+      window.abrirModalTarefasAdm = function () {
+        const filhos = estado.perfis.filter(function (p) { return p.papel === 'INFANTIL'; });
+        if (filhos.length === 0) {
+          document.getElementById('modal-geral-titulo').textContent = '🌟 Tarefas e Aprovações (ADM)';
+          document.getElementById('modal-geral-corpo').innerHTML =
+            '<div class="super-card" style="text-align:center;">Nenhum perfil INFANTIL cadastrado ainda. Crie um perfil infantil em "Trocar" para usar as missões.</div>';
+          window.abrirModal('modal-geral');
+          return;
+        }
+        const opFilhos = filhos.map(function (f) { return '<option value="' + f.id + '">' + esc(f.nome) + '</option>'; }).join('');
+        const listaTarefas = estado.tarefasInfantis.map(function (t) {
+          const f = estado.perfis.find(function (x) { return x.id === t.perfilId; });
+          return '<div class="super-card" style="padding:12px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+            '<div><div style="font-weight:800;font-size:13px;">' + esc(t.titulo) + '</div>' +
+            '<div style="font-size:11px;opacity:0.75;">' + (f ? esc(f.nome) : 'Infantil') + ' • ' + fmtBRL(t.recompensa || 0) + ' • Status: ' + t.status + '</div></div>' +
+            (t.status === 'feita'
+              ? '<button type="button" onclick="window.aprovarTarefaAdm(\'' + t.id + '\')" style="background:#10b981;color:#fff;border:none;border-radius:10px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer;">Aprovar</button>'
+              : '<button type="button" class="btn-icone-discreto" onclick="window.excluirTarefaAdm(\'' + t.id + '\')">🗑️</button>') +
+            '</div>';
+        }).join('');
         document.getElementById('modal-geral-titulo').textContent = '🌟 Tarefas e Aprovações (ADM)';
-        document.getElementById('modal-geral-corpo').innerHTML = perfisInf.length === 0
-          ? '<div style="font-size:13px;opacity:0.8;">Crie um perfil INFANTIL primeiro para atribuir tarefas.</div>'
-          : '<label class="campo-lbl">Perfil Infantil</label><select id="adm-tf-perfil" class="campo-select">' + opInf + '</select>' +
-            '<label class="campo-lbl">Título da tarefa</label><input type="text" id="adm-tf-titulo" class="campo-input" placeholder="Ex: Guardar 20% da mesada..." />' +
-            '<label class="campo-lbl">Recompensa em estrelas</label><input type="number" id="adm-tf-estrelas" class="campo-input" min="1" value="3" />' +
-            '<button type="button" class="btn-acao-primario" onclick="window.criarTarefaAdm()">+ Criar Tarefa</button>' +
-            pendHTML;
+        document.getElementById('modal-geral-corpo').innerHTML =
+          '<label class="campo-lbl">Perfil infantil</label><select id="adm-t-filho" class="campo-select">' + opFilhos + '</select>' +
+          '<label class="campo-lbl">Nova missão / tarefa</label><input type="text" id="adm-t-titulo" class="campo-input" placeholder="Ex: Arrumar o quarto, ler 10 minutos..." />' +
+          '<label class="campo-lbl">Recompensa em dinheiro (R$)</label><input type="number" id="adm-t-rec" class="campo-input" step="0.01" value="5" />' +
+          '<button type="button" class="btn-acao-primario" onclick="window.criarTarefaAdm()">+ Criar Missão</button>' +
+          '<div style="margin-top:14px;font-size:12px;font-weight:800;opacity:0.75;margin-bottom:6px;">MISSÕES CADASTRADAS</div>' +
+          (listaTarefas || '<div style="font-size:12px;opacity:0.7;">Nenhuma missão criada ainda.</div>');
         window.abrirModal('modal-geral');
       };
       window.criarTarefaAdm = function () {
-        const perfilId = (document.getElementById('adm-tf-perfil') || {}).value;
-        const titulo = ((document.getElementById('adm-tf-titulo') || {}).value || '').trim();
-        const estrelas = Math.max(1, parseInt((document.getElementById('adm-tf-estrelas') || {}).value, 10) || 1);
-        if (!perfilId || !titulo) { mostrarToast('Preencha o título da tarefa'); return; }
-        estado.tarefasInfantis.push({ id: novoId(), perfilId: perfilId, titulo: titulo, estrelas: estrelas, status: 'disponivel' });
+        const pid = document.getElementById('adm-t-filho').value;
+        const titulo = (document.getElementById('adm-t-titulo').value || '').trim();
+        const rec = parseFloat(document.getElementById('adm-t-rec').value) || 0;
+        if (!titulo) { mostrarToast('Digite o nome da missão'); return; }
+        estado.tarefasInfantis.push({ id: novoId(), perfilId: pid, titulo: titulo, recompensa: rec, estrelas: 1, status: 'pendente' });
         persistirTudo();
         window.abrirModalTarefasAdm();
-        if (ehPerfilInfantil()) renderInfTarefas();
-        mostrarToast('Tarefa criada!');
+        mostrarToast('Missão criada!');
       };
-      window.aprovarTarefaAdm = function (tarefaId) {
-        const t = estado.tarefasInfantis.find(function (x) { return x.id === tarefaId; });
+      window.aprovarTarefaAdm = function (id) {
+        const t = estado.tarefasInfantis.find(function (x) { return x.id === id; });
         if (!t) return;
         t.status = 'aprovada';
-        adicionarEstrelasPerfil(t.perfilId, Number(t.estrelas) || 1);
+        ajustarSaldoCarteira(t.perfilId, Number(t.recompensa) || 0);
+        adicionarEstrelas(t.perfilId, t.estrelas || 1);
         persistirTudo();
         window.abrirModalTarefasAdm();
-        if (ehPerfilInfantil()) { renderInfMesada(); renderInfTarefas(); }
-        mostrarToast('Tarefa aprovada e estrelas creditadas!');
+        renderTudo();
+        mostrarToast('Missão aprovada e recompensa enviada!');
       };
-      window.rejeitarTarefaAdm = function (tarefaId) {
-        const t = estado.tarefasInfantis.find(function (x) { return x.id === tarefaId; });
-        if (!t) return;
-        t.status = 'disponivel';
+      window.excluirTarefaAdm = function (id) {
+        const idx = estado.tarefasInfantis.findIndex(function (x) { return x.id === id; });
+        if (idx === -1) return;
+        estado.tarefasInfantis.splice(idx, 1);
         persistirTudo();
         window.abrirModalTarefasAdm();
-        if (ehPerfilInfantil()) renderInfTarefas();
-        mostrarToast('Tarefa devolvida para revisão.');
       };
-      const TRILHAS_DIARIAS = [
-        { dia: 1, tema: 'Guardar antes de gastar', dica: 'Separar uma parte logo quando o dinheiro chega evita ficar sem nada no fim do mês.', pergunta: 'O que é mais saudável fazer ao receber dinheiro?', opcoes: ['Guardar uma parte primeiro', 'Gastar tudo no mesmo dia', 'Esconder e esquecer'], certa: 0 },
-        { dia: 2, tema: 'Desejo vs. Necessidade', dica: 'Necessidade ajuda a viver ou estudar; desejo é algo legal que pode esperar.', pergunta: 'Qual item é mais próximo de uma necessidade escolar?', opcoes: ['Caderno para as aulas', 'Figurinha rara repetida', 'Doce extra'], certa: 0 },
-        { dia: 3, tema: 'Esperar 24h', dica: 'Dar um tempo antes de comprar ajuda a evitar compras por impulso.', pergunta: 'Por que esperar antes de comprar algo caro?', opcoes: ['Para ver se realmente faz falta', 'Para pagar mais caro', 'Para esquecer a meta'], certa: 0 },
-        { dia: 4, tema: 'Pequenos passos na meta', dica: 'Guardar um pouco toda semana enche o cofrinho sem pesar.', pergunta: 'Como uma meta grande fica mais fácil?', opcoes: ['Guardando aos poucos com constância', 'Esperando um milagre', 'Gastando tudo antes'], certa: 0 },
-        { dia: 5, tema: 'Comparar preços', dica: 'Olhar o mesmo item em mais de um lugar pode economizar dinheiro.', pergunta: 'O que significa comparar antes de comprar?', opcoes: ['Ver opções e preços antes de escolher', 'Comprar o primeiro que ver', 'Pegar sem olhar o valor'], certa: 0 },
-        { dia: 6, tema: 'Cuidado com parcelinhas', dica: 'Várias parcelas pequenas juntas podem virar um valor grande todo mês.', pergunta: 'Qual é o cuidado com parcelas?', opcoes: ['Somar o total e ver se cabe depois', 'Achar que parcela não é gasto', 'Parcelar sem contar'], certa: 0 },
-        { dia: 7, tema: 'Revisão da semana', dica: 'Olhar o que entrou e o que saiu ajuda você a tomar decisões melhores.', pergunta: 'O que ajuda a cuidar bem do seu dinheiro?', opcoes: ['Acompanhar entradas, gastos e metas', 'Nunca olhar quanto tem', 'Gastar sem planejar'], certa: 0 }
-      ];
-      function obterProgressoTrilha(perfilId) {
-        const bruto = estado.trilhaDiariaInf[perfilId];
-        if (!bruto || typeof bruto !== 'object') {
-          return { diaConcluido: 0, ultimaData: '' };
-        }
-        return { diaConcluido: Number(bruto.diaConcluido) || 0, ultimaData: bruto.ultimaData || '' };
+      function renderAbaInfantilAtual() {
+        if (estado.abaInfantilAtiva === 'inf-mesada') renderInfMesada();
+        if (estado.abaInfantilAtiva === 'inf-sonhos') renderInfSonhos();
+        if (estado.abaInfantilAtiva === 'inf-tarefas') renderInfTarefas();
+        if (estado.abaInfantilAtiva === 'inf-aprender') renderInfAprender();
       }
-      function renderInfAprender() {
-        const sec = document.getElementById('painel-inf-aprender');
-        const p = obterPerfilAtivo();
-        if (!sec || !p) return;
-        const tema = obterTemaInfantil(p).dados;
-        const prog = obterProgressoTrilha(p.id);
-        const hoje = hojeISO();
-        const jaFezHoje = prog.ultimaData === hoje && prog.diaConcluido > 0;
-        const diaAtualNum = Math.min(TRILHAS_DIARIAS.length, prog.diaConcluido + 1);
-        const pctTrilha = (prog.diaConcluido / TRILHAS_DIARIAS.length) * 100;
-        let html = '<div class="aba-cabecalho">' +
-          '<div class="aba-kicker"><span>' + tema.icone + '</span><span>' + esc(tema.aprenderAba.toUpperCase()) + '</span></div>' +
-          '<h1 class="aba-titulo-grande">Trilha diária,<span class="aba-titulo-destaque">1 passo por dia</span></h1>' +
-          '</div>' +
-          '<div class="super-card">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-          '<div><div style="font-size:11px;font-weight:800;opacity:0.7;">PROGRESSO NA TRILHA</div>' +
-          '<div style="font-size:20px;font-weight:900;color:var(--inf-acento,var(--acento-texto));">Dia ' + prog.diaConcluido + ' de ' + TRILHAS_DIARIAS.length + '</div></div>' +
-          '<div style="text-align:right;"><div style="font-size:11px;font-weight:800;opacity:0.7;">ESTRELAS</div>' +
-          '<div style="font-size:18px;font-weight:900;color:#f59e0b;">⭐ ' + obterEstrelasPerfil(p.id) + '</div></div>' +
-          '</div>' +
-          '<div class="barra-meta-unica"><div class="barra-meta-fill ' + (pctTrilha >= 100 ? 'concluida' : '') + '" style="width:' + pctTrilha + '%;"></div></div>' +
-          '</div>';
-        TRILHAS_DIARIAS.forEach(function (item) {
-          const concluido = item.dia <= prog.diaConcluido;
-          const ehAtual = !concluido && item.dia === diaAtualNum;
-          const bloqueado = !concluido && !ehAtual;
-          let acaoHTML = '';
-          if (concluido) {
-            acaoHTML = '<span class="papel-pill" style="background:#dcfce7;color:#166534;">Concluído ✓</span>';
-          } else if (ehAtual && jaFezHoje) {
-            acaoHTML = '<span class="papel-pill">Volta amanhã 🌙</span>';
-          } else if (ehAtual) {
-            acaoHTML = '<button type="button" class="btn-acao-primario" style="margin-top:8px;padding:9px;font-size:12px;background:linear-gradient(135deg,var(--inf-acento,var(--acento)),var(--inf-acento-2,var(--acento-2)));" onclick="window.abrirDesafioDiaTrilha(' + item.dia + ')">Fazer lição do Dia ' + item.dia + ' (+2 ⭐)</button>';
-          } else {
-            acaoHTML = '<span style="font-size:11px;opacity:0.65;font-weight:700;">🔒 Desbloqueia após o Dia ' + (item.dia - 1) + '</span>';
-          }
-          html += '<div class="trilha-no ' + (ehAtual ? 'atual' : '') + ' ' + (bloqueado ? 'bloqueada' : '') + '">' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
-            '<div style="font-weight:800;font-size:14px;">Dia ' + item.dia + ' • ' + esc(item.tema) + '</div>' +
-            (concluido || bloqueado ? acaoHTML : '') +
-            '</div>' +
-            (!bloqueado ? '<div style="font-size:12px;opacity:0.82;margin-top:6px;">' + esc(item.dica) + '</div>' : '') +
-            (!concluido && !bloqueado ? acaoHTML : '') +
-            '</div>';
-        });
-        sec.innerHTML = html;
-      }
-      window.abrirDesafioDiaTrilha = function (diaNum) {
-        const p = obterPerfilAtivo();
-        if (!p) return;
-        const prog = obterProgressoTrilha(p.id);
-        if (prog.ultimaData === hojeISO() && prog.diaConcluido > 0) {
-          mostrarToast('Você já concluiu a lição de hoje! Volte amanhã.');
-          return;
-        }
-        const passo = TRILHAS_DIARIAS.find(function (x) { return x.dia === diaNum; });
-        if (!passo) return;
-        const botoes = passo.opcoes.map(function (op, idx) {
-          return '<button type="button" class="btn-acao-secundario" style="text-align:left;" onclick="window.responderDesafioDiaTrilha(' + passo.dia + ',' + idx + ')">' + esc(op) + '</button>';
-        }).join('');
-        document.getElementById('modal-geral-titulo').textContent = '🧠 Dia ' + passo.dia + ' • ' + passo.tema;
-        document.getElementById('modal-geral-corpo').innerHTML =
-          '<div class="super-card" style="padding:12px;margin-bottom:10px;"><div style="font-size:13px;opacity:0.88;">' + esc(passo.dica) + '</div></div>' +
-          '<div style="font-weight:800;font-size:14px;margin-bottom:8px;">' + esc(passo.pergunta) + '</div>' +
-          botoes;
-        window.abrirModal('modal-geral');
-      };
-      window.responderDesafioDiaTrilha = function (diaNum, escolhaIdx) {
-        const p = obterPerfilAtivo();
-        if (!p) return;
-        const passo = TRILHAS_DIARIAS.find(function (x) { return x.dia === diaNum; });
-        if (!passo) return;
-        if (escolhaIdx === passo.certa) {
-          estado.trilhaDiariaInf[p.id] = { diaConcluido: passo.dia, ultimaData: hojeISO() };
-          adicionarEstrelasPerfil(p.id, 2);
-          persistirTudo();
-          window.fecharModal('modal-geral');
-          renderInfMesada();
-          renderInfAprender();
-          mostrarToast('Mandou bem! Dia ' + passo.dia + ' concluído (+2 ⭐)');
-        } else {
-          mostrarToast('Quase! Leia a dica e tente outra opção.');
-        }
-      };
-      /* ==================== BOTÃO (+) PRINCIPAL ==================== */
-      window.acaoFabPrincipal = function () {
-        if (!obterPerfilAtivo()) {
-          window.abrirNovoPerfil();
-          return;
-        }
-        if (ehPerfilInfantil()) {
-          if (estado.abaInfantilAtiva === 'inf-sonhos') {
-            window.abrirModalNovaMeta();
-          } else {
-            window.abrirModalNovoLancamento('renda');
-          }
-          return;
-        }
-        const aba = estado.abaAtiva;
-        if (aba === 'metas') window.abrirModalNovaMeta();
-        else if (aba === 'investimentos') window.abrirModalNovoInvestimento();
-        else if (aba === 'orcamento') window.abrirModalNovoOrcamento();
-        else if (aba === 'cartoes') window.abrirModalNovoCartao();
-        else if (aba === 'dividas') window.abrirModalNovaDivida();
-        else if (aba === 'compartilhada') window.abrirModalNovaCompartilhada();
-        else window.abrirModalNovoLancamento('gasto');
-      };
       function renderAbaAtual() {
-        if (ehPerfilInfantil()) {
-          renderAbaInfantilAtual();
-          return;
-        }
-        const aba = estado.abaAtiva;
-        if (aba === 'resumo') renderResumo();
-        else if (aba === 'lancamentos') renderLancamentos();
-        else if (aba === 'metas') renderMetas();
-        else if (aba === 'investimentos') renderInvestimentos();
-        else if (aba === 'orcamento') renderOrcamento();
-        else if (aba === 'cartoes') renderCartoes();
-        else if (aba === 'dividas') renderDividas();
-        else if (aba === 'compartilhada') renderCompartilhada();
+        if (estado.abaAtiva === 'resumo') renderResumo();
+        if (estado.abaAtiva === 'lancamentos') renderLancamentos();
+        if (estado.abaAtiva === 'metas') renderMetas();
+        if (estado.abaAtiva === 'investimentos') renderInvestimentos();
+        if (estado.abaAtiva === 'orcamento') renderOrcamento();
+        if (estado.abaAtiva === 'cartoes') renderCartoes();
+        if (estado.abaAtiva === 'dividas') renderDividas();
+        if (estado.abaAtiva === 'compartilhada') renderCompartilhada();
       }
       function renderTudo() {
         renderTopo();
         aplicarModoInfantilUI();
-        renderAbaAtual();
+        if (ehPerfilInfantil()) {
+          renderAbaInfantilAtual();
+        } else {
+          renderAbaAtual();
+        }
       }
+      // Aplica preferência de tema escuro e renderiza tudo ao iniciar
       if (lerJSON(CHAVES.temaEscuro, false)) {
         document.body.classList.add('tema-escuro');
       }
-      renderTudo();
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./sw.js').catch(function () {});
       }
+      renderTudo();
     });
   </script>
 </body>
