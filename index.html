@@ -34,6 +34,7 @@
       padding: 16px 14px 112px;
       overflow-x: hidden;
       transition: background 0.25s ease, color 0.25s ease;
+      font-variant-numeric: tabular-nums;
     }
     body.tema-escuro {
       background: linear-gradient(135deg, #0b1120 0%, #0f172a 55%, #06281e 100%);
@@ -146,6 +147,7 @@
       align-items: center;
       line-height: 1.15;
       flex-shrink: 0;
+      min-height: 38px;
     }
     .btn-trocar-topo:hover {
       background: var(--acento-suave);
@@ -257,6 +259,7 @@
       color: #64748b;
       cursor: pointer;
       white-space: nowrap;
+      min-height: 38px;
     }
     body.tema-escuro .btn-nova-carteira-discreto {
       border-color: #475569;
@@ -298,6 +301,7 @@
       white-space: nowrap;
       flex-shrink: 0;
       transition: all 0.18s ease;
+      min-height: 38px;
     }
     body.tema-escuro .aba-pill {
       color: #e2e8f0;
@@ -447,6 +451,7 @@
       cursor: pointer;
       white-space: nowrap;
       flex-shrink: 0;
+      min-height: 38px;
     }
     body.tema-escuro .filtro-chip {
       background: #1e293b;
@@ -467,6 +472,7 @@
       border-radius: 8px;
       opacity: 0.65;
       transition: opacity 0.15s ease, background 0.15s ease;
+      min-height: 30px;
     }
     .btn-icone-discreto:hover {
       opacity: 1;
@@ -592,6 +598,7 @@
       font-size: 14px;
       font-weight: 600;
       outline: none;
+      min-height: 38px;
     }
     body.tema-escuro .campo-input,
     body.tema-escuro .campo-select {
@@ -611,6 +618,7 @@
       font-weight: 800;
       cursor: pointer;
       box-shadow: 0 8px 20px var(--acento-suave);
+      min-height: 38px;
     }
     .btn-acao-secundario {
       width: 100%;
@@ -623,6 +631,7 @@
       font-size: 13px;
       font-weight: 700;
       cursor: pointer;
+      min-height: 38px;
     }
     body.tema-escuro .btn-acao-secundario {
       background: #0f172a;
@@ -679,10 +688,22 @@
       cursor: pointer;
       background: transparent;
       color: #64748b;
+      min-height: 38px;
     }
     .sim-tab-btn.ativa {
       background: var(--acento);
       color: var(--acento-contraste);
+    }
+    .resumo-breakdown-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 0;
+      border-bottom: 1px dashed rgba(148, 163, 184, 0.25);
+      font-size: 12px;
+    }
+    .resumo-breakdown-item:last-child {
+      border-bottom: none;
     }
     /* ==================== MODO INFANTIL (5 TEMAS SEM GÊNERO) ==================== */
     body.infantil-criativo { --inf-acento: #f43f5e; --inf-acento-2: #f59e0b; --inf-suave: rgba(244, 63, 94, 0.12); }
@@ -711,6 +732,7 @@
       white-space: nowrap;
       flex-shrink: 0;
       transition: all 0.18s ease;
+      min-height: 38px;
     }
     body.tema-escuro .inf-tema-chip {
       background: #1e293b;
@@ -891,6 +913,18 @@
       </div>
     </div>
   </div>
+  <!-- Modal de Confirmação Customizado (substitui confirm() nativo) -->
+  <div class="modal-backdrop" id="modal-confirmar-exclusao" style="z-index:250;">
+    <div class="modal-sheet" style="max-width:420px;text-align:center;">
+      <div style="font-size:28px;margin-bottom:6px;">⚠️</div>
+      <h2 id="titulo-confirmar-exclusao" style="font-size:18px;font-weight:800;margin-bottom:6px;">Confirmar ação</h2>
+      <p id="msg-confirmar-exclusao" style="font-size:13px;opacity:0.82;margin-bottom:14px;">Deseja realmente continuar?</p>
+      <div style="display:flex;gap:8px;">
+        <button type="button" id="btn-cancelar-exclusao" class="btn-acao-secundario" style="margin-top:0;flex:1;">Cancelar</button>
+        <button type="button" id="btn-confirmar-exclusao" class="btn-acao-primario" style="margin-top:0;flex:1;background:#ef4444;">Confirmar</button>
+      </div>
+    </div>
+  </div>
   <div class="toast-box" id="toast-box"></div>
   <script>
     document.addEventListener('DOMContentLoaded', function () {
@@ -918,7 +952,8 @@
         estrelasInfantis: 'fse_estrelas_inf_v1',
         quizInfantil: 'fse_quiz_inf_v1',
         trilhaDiariaInf: 'fse_trilha_diaria_inf_v1',
-        mesVisao: 'fse_mes_visao_v1'
+        mesVisao: 'fse_mes_visao_v1',
+        transferencias: 'fse_transferencias_v1'
       };
       function lerJSON(chave, padrao) {
         try {
@@ -961,7 +996,7 @@
       const estado = {
         perfis: lerJSON(CHAVES.perfis, []),
         perfilAtivoId: lerJSON(CHAVES.perfilAtivo, ''),
-        combinado: lerJSON(CHAVES.combinado, { ativo: false, perfis: [] }),
+        combinado: lerJSON(CHAVES.combinado, { ativo: false, modo: 'unico', perfis: [] }),
         carteiras: lerJSON(CHAVES.carteiras, []),
         carteiraAtivaPorPerfil: lerJSON(CHAVES.carteiraAtiva, {}),
         categorias: lerJSON(CHAVES.categorias, {
@@ -985,6 +1020,7 @@
         quizInfantil: lerJSON(CHAVES.quizInfantil, {}),
         trilhaDiariaInf: lerJSON(CHAVES.trilhaDiariaInf, {}),
         mesVisao: lerJSON(CHAVES.mesVisao, mesAtualYM()),
+        transferencias: lerJSON(CHAVES.transferencias, []),
         abaAtiva: 'resumo',
         abaInfantilAtiva: 'inf-mesada',
         filtroLancamentos: 'tudo',
@@ -1016,6 +1052,7 @@
         salvarJSON(CHAVES.quizInfantil, estado.quizInfantil);
         salvarJSON(CHAVES.trilhaDiariaInf, estado.trilhaDiariaInf);
         salvarJSON(CHAVES.mesVisao, estado.mesVisao);
+        salvarJSON(CHAVES.transferencias, estado.transferencias);
       }
       let toastTimer = null;
       function mostrarToast(msg) {
@@ -1197,6 +1234,36 @@
         const el = document.getElementById(id);
         if (el) el.classList.remove('aberto');
       };
+      /* ==================== MODAL DE CONFIRMAÇÃO CUSTOMIZADO ==================== */
+      let acaoConfirmacaoPendente = null;
+      function fecharModalConfirmacao() {
+        const el = document.getElementById('modal-confirmar-exclusao');
+        if (el) el.classList.remove('aberto');
+        acaoConfirmacaoPendente = null;
+      }
+      const btnCancelarExclusao = document.getElementById('btn-cancelar-exclusao');
+      const btnConfirmarExclusao = document.getElementById('btn-confirmar-exclusao');
+      if (btnCancelarExclusao) {
+        btnCancelarExclusao.onclick = fecharModalConfirmacao;
+      }
+      if (btnConfirmarExclusao) {
+        btnConfirmarExclusao.onclick = function () {
+          const fn = acaoConfirmacaoPendente;
+          fecharModalConfirmacao();
+          if (typeof fn === 'function') fn();
+        };
+      }
+      window.confirmarExclusaoApp = function (mensagem, aoConfirmar, titulo, rotuloBotao) {
+        const tituloEl = document.getElementById('titulo-confirmar-exclusao');
+        const msgEl = document.getElementById('msg-confirmar-exclusao');
+        const btnOk = document.getElementById('btn-confirmar-exclusao');
+        if (tituloEl) tituloEl.textContent = titulo || 'Confirmar exclusão';
+        if (msgEl) msgEl.textContent = mensagem || 'Deseja realmente excluir este item?';
+        if (btnOk) btnOk.textContent = rotuloBotao || 'Excluir';
+        acaoConfirmacaoPendente = aoConfirmar;
+        const modalEl = document.getElementById('modal-confirmar-exclusao');
+        if (modalEl) modalEl.classList.add('aberto');
+      };
       /* ==================== TOPO, PERFIS & CONFIGURAÇÕES ==================== */
       function renderTopo() {
         const p = obterPerfilAtivo();
@@ -1233,7 +1300,20 @@
         if (papelEl) papelEl.textContent = p.papel;
         const banner = document.getElementById('banner-combinado');
         if (banner) {
-          banner.classList.toggle('ativo', !!(estado.combinado && estado.combinado.ativo));
+          const ativoComb = !!(estado.combinado && estado.combinado.ativo);
+          banner.classList.toggle('ativo', ativoComb);
+          const txtComb = document.getElementById('texto-combinado');
+          if (txtComb && ativoComb) {
+            const ids = estado.combinado.perfis || [];
+            if (estado.combinado.modo === 'todos' || (estado.perfis.length > 0 && ids.length === estado.perfis.length)) {
+              txtComb.textContent = 'Todos os perfis (Consolidado)';
+            } else {
+              const nomes = estado.perfis
+                .filter(function (x) { return ids.indexOf(x.id) !== -1; })
+                .map(function (x) { return x.nome; });
+              txtComb.textContent = 'Combinando: ' + (nomes.length ? nomes.join(' + ') : 'Nenhum');
+            }
+          }
         }
         const strip = document.getElementById('barra-carteiras');
         if (strip) {
@@ -1281,11 +1361,21 @@
       };
       window.sairModoCombinado = function () {
         estado.combinado.ativo = false;
+        estado.combinado.modo = 'unico';
         persistirTudo();
         renderTudo();
       };
       window.abrirModalPerfis = function () {
-        let html = '<div style="display:flex;flex-direction:column;gap:8px;">';
+        const modoAtual = (estado.combinado && estado.combinado.ativo)
+          ? (estado.combinado.modo === 'todos' ? 'todos' : 'selecionados')
+          : 'unico';
+        const idsComb = (estado.combinado && Array.isArray(estado.combinado.perfis)) ? estado.combinado.perfis : [];
+        let html = '<div style="display:flex;gap:6px;margin-bottom:12px;background:var(--acento-suave);padding:5px;border-radius:14px;">' +
+          '<button type="button" class="sim-tab-btn ' + (modoAtual === 'unico' ? 'ativa' : '') + '" onclick="window.sairModoCombinado();window.abrirModalPerfis()">Único</button>' +
+          '<button type="button" class="sim-tab-btn ' + (modoAtual === 'selecionados' ? 'ativa' : '') + '" onclick="window.abrirSelecaoCombinada()">Selecionados</button>' +
+          '<button type="button" class="sim-tab-btn ' + (modoAtual === 'todos' ? 'ativa' : '') + '" onclick="window.ativarTodosPerfis()">Todos</button>' +
+          '</div>';
+        html += '<div style="display:flex;flex-direction:column;gap:8px;">';
         if (estado.perfis.length === 0) {
           html += '<div class="super-card" style="padding:14px;text-align:center;margin-bottom:0;">' +
             '<div style="font-weight:800;font-size:14px;">Nenhum perfil cadastrado</div>' +
@@ -1294,21 +1384,23 @@
         } else {
           estado.perfis.forEach(function (p) {
             const ativo = p.id === estado.perfilAtivoId && !estado.combinado.ativo;
+            const marcado = idsComb.indexOf(p.id) !== -1;
             const corPerfil = p.cor || '#7c3aed';
             html += '<div class="super-card" style="margin-bottom:0;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;' + (ativo ? 'border-color:' + corPerfil + ';' : '') + '">' +
-              '<div style="display:flex;align-items:center;gap:10px;cursor:pointer;flex:1;" onclick="window.selecionarPerfil(\'' + p.id + '\')">' +
+              '<div style="display:flex;align-items:center;gap:10px;cursor:pointer;flex:1;" onclick="' + (modoAtual === 'selecionados' ? 'window.togglePerfilCombinado(\'' + p.id + '\')' : 'window.selecionarPerfil(\'' + p.id + '\')') + '">' +
+              (modoAtual === 'selecionados' ? '<input type="checkbox" ' + (marcado ? 'checked' : '') + ' style="width:18px;height:18px;accent-color:var(--acento);" onclick="event.stopPropagation();window.togglePerfilCombinado(\'' + p.id + '\')" />' : '') +
               '<div class="avatar-circulo" style="width:40px;height:40px;font-size:15px;background:' + esc(corPerfil) + ';">' + renderAvatarConteudo(p) + '</div>' +
               '<div><div style="font-weight:800;font-size:14px;">' + esc(p.nome) + '</div><div style="font-size:11px;opacity:0.7;">' + p.papel + '</div></div>' +
               '</div>' +
-              '<button type="button" onclick="window.abrirEditarPerfil(\'' + p.id + '\')" style="background:none;border:none;font-size:16px;cursor:pointer;">✏️</button>' +
+              '<button type="button" class="btn-icone-discreto" onclick="window.abrirEditarPerfil(\'' + p.id + '\')" title="Editar perfil">✏️</button>' +
               '</div>';
           });
         }
-        html += '</div>' +
-          '<button type="button" class="btn-acao-primario" onclick="window.abrirNovoPerfil()">+ Novo Perfil</button>' +
-          (estado.perfis.length > 1
-            ? '<button type="button" class="btn-acao-secundario" onclick="window.ativarModoCombinado()">👥 Ver perfis combinados</button>'
-            : '');
+        html += '</div>';
+        if (modoAtual === 'selecionados' && estado.perfis.length > 0) {
+          html += '<button type="button" class="btn-acao-primario" onclick="window.fecharModal(\'modal-geral\')">Aplicar seleção</button>';
+        }
+        html += '<button type="button" class="btn-acao-primario" onclick="window.abrirNovoPerfil()">+ Novo Perfil</button>';
         document.getElementById('modal-geral-titulo').textContent = 'Trocar Perfil';
         document.getElementById('modal-geral-corpo').innerHTML = html;
         window.abrirModal('modal-geral');
@@ -1316,17 +1408,49 @@
       window.selecionarPerfil = function (id) {
         estado.perfilAtivoId = id;
         estado.combinado.ativo = false;
+        estado.combinado.modo = 'unico';
         persistirTudo();
         window.fecharModal('modal-geral');
         renderTudo();
       };
-      window.ativarModoCombinado = function () {
+      window.ativarTodosPerfis = function () {
         estado.combinado.ativo = true;
-        estado.combinado.perfis = estado.perfis.filter(function (p) { return p.papel !== 'INFANTIL'; }).map(function (p) { return p.id; });
+        estado.combinado.modo = 'todos';
+        estado.combinado.perfis = estado.perfis.map(function (p) { return p.id; });
         persistirTudo();
         window.fecharModal('modal-geral');
         renderTudo();
-        mostrarToast('Modo combinado ativado!');
+        mostrarToast('Todos os perfis consolidados!');
+      };
+      window.abrirSelecaoCombinada = function () {
+        estado.combinado.ativo = true;
+        estado.combinado.modo = 'selecionados';
+        if (!Array.isArray(estado.combinado.perfis) || estado.combinado.perfis.length === 0) {
+          estado.combinado.perfis = estado.perfis.filter(function (p) { return p.papel !== 'INFANTIL'; }).map(function (p) { return p.id; });
+        }
+        persistirTudo();
+        renderTudo();
+        window.abrirModalPerfis();
+      };
+      window.togglePerfilCombinado = function (id) {
+        if (!Array.isArray(estado.combinado.perfis)) estado.combinado.perfis = [];
+        const idx = estado.combinado.perfis.indexOf(id);
+        if (idx === -1) {
+          estado.combinado.perfis.push(id);
+        } else if (estado.combinado.perfis.length > 1) {
+          estado.combinado.perfis.splice(idx, 1);
+        } else {
+          mostrarToast('Mantenha pelo menos 1 perfil selecionado');
+          return;
+        }
+        estado.combinado.ativo = true;
+        estado.combinado.modo = 'selecionados';
+        persistirTudo();
+        renderTudo();
+        window.abrirModalPerfis();
+      };
+      window.ativarModoCombinado = function () {
+        window.ativarTodosPerfis();
       };
       const CORES_RAPIDAS_PERFIL = ['#7c3aed', '#ec4899', '#ef4444', '#f59e0b', '#10b981', '#0d9488', '#3b82f6', '#6366f1'];
       const AVATARES_PERFIL = ['🦊', '🦉', '🤖', '🐉', '🎨', '🚀', '🧭', '⭐', '💎', '🌈', '🦁', '🐼', '🍀', '🔥', '🕹️', '🦄'];
@@ -1456,6 +1580,7 @@
         estado.carteiras.push({ id: novoId(), perfilId: id, nome: papel === 'INFANTIL' ? 'Minha Mesada' : 'Conta Principal', saldo: 0 });
         estado.perfilAtivoId = id;
         estado.combinado.ativo = false;
+        estado.combinado.modo = 'unico';
         persistirTudo();
         window.fecharModal('modal-geral');
         renderTudo();
@@ -1543,15 +1668,23 @@
         const idx = estado.carteiras.findIndex(function (x) { return x.id === id; });
         if (idx === -1) return;
         const w = estado.carteiras[idx];
-        if (!confirm('Excluir a conta "' + w.nome + '" (' + fmtBRL(w.saldo) + ')?')) return;
-        estado.carteiras.splice(idx, 1);
-        if (estado.carteiraAtivaPorPerfil[w.perfilId] === id) {
-          delete estado.carteiraAtivaPorPerfil[w.perfilId];
-        }
-        persistirTudo();
-        window.fecharModal('modal-geral');
-        renderTudo();
-        mostrarToast('Conta excluída!');
+        window.confirmarExclusaoApp(
+          'Excluir a conta "' + w.nome + '" (' + fmtBRL(w.saldo) + ')?',
+          function () {
+            const idxAtual = estado.carteiras.findIndex(function (x) { return x.id === id; });
+            if (idxAtual === -1) return;
+            estado.carteiras.splice(idxAtual, 1);
+            if (estado.carteiraAtivaPorPerfil[w.perfilId] === id) {
+              delete estado.carteiraAtivaPorPerfil[w.perfilId];
+            }
+            persistirTudo();
+            window.fecharModal('modal-geral');
+            renderTudo();
+            mostrarToast('Conta excluída!');
+          },
+          'Excluir conta',
+          'Excluir'
+        );
       };
       window.abrirModalConfiguracoes = function () {
         const escuro = document.body.classList.contains('tema-escuro');
@@ -1570,6 +1703,13 @@
           '<div style="font-weight:800;margin-bottom:4px;">Administração do Modo Infantil</div>' +
           '<button type="button" class="btn-acao-secundario" onclick="window.abrirModalTarefasAdm()">🌟 Tarefas e aprovações (ADM)</button>' +
           '</div>' +
+          '<div class="super-card" style="padding:14px;">' +
+          '<div style="font-weight:800;margin-bottom:4px;">💾 Backup em JSON</div>' +
+          '<div style="font-size:12px;opacity:0.75;margin-bottom:8px;">Exporte seus dados salvos no navegador ou restaure a partir de um arquivo .json.</div>' +
+          '<button type="button" class="btn-acao-primario" style="margin-top:0;" onclick="window.exportarBackupJSON()">Exportar backup (JSON)</button>' +
+          '<button type="button" class="btn-acao-secundario" onclick="document.getElementById(\'input-importar-backup-fse\').click()">Importar backup (JSON)</button>' +
+          '<input type="file" id="input-importar-backup-fse" accept=".json,application/json" style="display:none;" onchange="window.importarBackupJSON(this)" />' +
+          '</div>' +
           '<div class="super-card" style="padding:14px;border-color:#fecaca;">' +
           '<div style="font-weight:800;margin-bottom:4px;color:#ef4444;">Começar do zero</div>' +
           '<div style="font-size:12px;opacity:0.75;margin-bottom:8px;">Apaga todos os dados salvos neste navegador para preencher tudo do zero.</div>' +
@@ -1577,13 +1717,94 @@
           '</div>';
         window.abrirModal('modal-geral');
       };
+      window.exportarBackupJSON = function () {
+        try {
+          const dados = {};
+          for (let i = 0; i < localStorage.length; i++) {
+            const chave = localStorage.key(i);
+            if (chave !== null) {
+              dados[chave] = localStorage.getItem(chave);
+            }
+          }
+          const payload = {
+            app: 'FinancasSemEstresse',
+            exportadoEm: new Date().toISOString(),
+            dados: dados
+          };
+          const jsonStr = JSON.stringify(payload, null, 2);
+          const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const hoje = new Date();
+          const nome = 'backup-financas-' + hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0') + '-' + String(hoje.getDate()).padStart(2, '0') + '.json';
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = nome;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+          mostrarToast('Backup JSON exportado!');
+        } catch (err) {
+          mostrarToast('Não foi possível exportar o backup.');
+        }
+      };
+      window.importarBackupJSON = function (input) {
+        const arquivo = input && input.files && input.files[0];
+        if (!arquivo) return;
+        const leitor = new FileReader();
+        leitor.onload = function (e) {
+          try {
+            const parsed = JSON.parse(String(e.target.result || ''));
+            const origem = (parsed && typeof parsed === 'object' && parsed.dados && typeof parsed.dados === 'object') ? parsed.dados : parsed;
+            if (!origem || typeof origem !== 'object' || Array.isArray(origem)) {
+              mostrarToast('Arquivo JSON inválido.');
+              return;
+            }
+            const chaves = Object.keys(origem);
+            if (chaves.length === 0) {
+              mostrarToast('O arquivo selecionado está vazio.');
+              return;
+            }
+            window.confirmarExclusaoApp(
+              'Restaurar ' + chaves.length + ' item(ns) do backup e substituir os dados atuais neste navegador?',
+              function () {
+                localStorage.clear();
+                chaves.forEach(function (chave) {
+                  const val = origem[chave];
+                  localStorage.setItem(chave, typeof val === 'string' ? val : JSON.stringify(val));
+                });
+                mostrarToast('Backup restaurado! Recarregando...');
+                setTimeout(function () { window.location.reload(); }, 600);
+              },
+              'Restaurar backup',
+              'Restaurar'
+            );
+          } catch (err) {
+            mostrarToast('Erro ao ler o arquivo JSON.');
+          }
+        };
+        leitor.readAsText(arquivo, 'utf-8');
+        input.value = '';
+      };
       window.zerarTudoApp = function () {
-        if (!confirm('Tem certeza que deseja apagar TODOS os dados salvos (perfis, contas, lançamentos, metas e cartões) e começar do zero?')) return;
-        if (!confirm('Essa ação não pode ser desfeita. Confirmar limpeza total?')) return;
-        Object.keys(CHAVES).forEach(function (k) {
-          localStorage.removeItem(CHAVES[k]);
-        });
-        location.reload();
+        window.confirmarExclusaoApp(
+          'Tem certeza que deseja apagar TODOS os dados salvos (perfis, contas, lançamentos, metas e cartões) e começar do zero?',
+          function () {
+            window.confirmarExclusaoApp(
+              'Essa ação não pode ser desfeita. Confirmar limpeza total?',
+              function () {
+                Object.keys(CHAVES).forEach(function (k) {
+                  localStorage.removeItem(CHAVES[k]);
+                });
+                location.reload();
+              },
+              'Confirmação final',
+              'Apagar tudo'
+            );
+          },
+          'Zerar todos os dados',
+          'Continuar'
+        );
       };
       window.alternarTemaEscuro = function () {
         const ativo = document.body.classList.toggle('tema-escuro');
@@ -1641,11 +1862,17 @@
       window.excluirCategoria = function (tipo, idx) {
         const atual = (estado.categorias[tipo] || [])[idx];
         if (!atual) return;
-        if (!confirm('Remover a categoria "' + atual + '"?')) return;
-        estado.categorias[tipo].splice(idx, 1);
-        persistirTudo();
-        window.abrirModalNovaCategoria();
-        mostrarToast('Categoria removida!');
+        window.confirmarExclusaoApp(
+          'Remover a categoria "' + atual + '"?',
+          function () {
+            estado.categorias[tipo].splice(idx, 1);
+            persistirTudo();
+            window.abrirModalNovaCategoria();
+            mostrarToast('Categoria removida!');
+          },
+          'Remover categoria',
+          'Remover'
+        );
       };
       /* ==================== NAVEGAÇÃO ABAS ==================== */
       window.trocarAba = function (aba) {
@@ -1694,6 +1921,37 @@
         const mesRefOrc = estado.mesVisao && estado.mesVisao !== 'todos' ? estado.mesVisao : mesAtualYM();
         const orcsMes = filtrarPorVisao(estado.orcamentos).filter(function (o) { return o.mes === mesRefOrc; });
         const totalOrcadoMes = orcsMes.reduce(function (s, o) { return s + (Number(o.limite) || 0); }, 0);
+
+        let breakdownHTML = '';
+        if (estado.combinado && estado.combinado.ativo) {
+          const ids = estado.combinado.perfis || [];
+          const perfisExibidos = estado.perfis.filter(function (pf) { return ids.indexOf(pf.id) !== -1; });
+          if (perfisExibidos.length > 1) {
+            breakdownHTML = '<div style="margin-top:12px;padding-top:10px;border-top:1px dashed rgba(148,163,184,0.3);">' +
+              '<div style="font-size:10px;font-weight:800;opacity:0.7;margin-bottom:4px;text-transform:uppercase;">DETALHAMENTO POR PERFIL</div>' +
+              perfisExibidos.map(function (pf) {
+                const sC = estado.carteiras.filter(function (w) { return w.perfilId === pf.id; }).reduce(function (a, w) { return a + (Number(w.saldo) || 0); }, 0);
+                const sM = estado.metas.filter(function (m) { return m.perfilId === pf.id; }).reduce(function (a, m) { return a + (Number(m.valorAtual) || 0); }, 0);
+                const sI = estado.investimentos.filter(function (i) { return i.perfilId === pf.id; }).reduce(function (a, i) { return a + calcularRendimentoInv(i).bruto; }, 0);
+                return '<div class="resumo-breakdown-item">' +
+                  '<span><strong>' + esc(pf.nome) + '</strong> <span style="opacity:0.65;font-size:11px;">(' + fmtBRL(sC) + ' • ' + fmtBRL(sM) + ' • ' + fmtBRL(sI) + ')</span></span>' +
+                  '<strong>' + fmtBRL(sC + sM + sI) + '</strong>' +
+                  '</div>';
+              }).join('') +
+              '</div>';
+          }
+        }
+
+        const proxMesYM = passoMes(mesAtualYM(), 1);
+        const contasProx = filtrarPorVisao(estado.contas).filter(function (c) {
+          return !c.paga && extrairYM(c.vencimento) === proxMesYM;
+        }).reduce(function (s, c) { return s + (Number(c.valor) || 0); }, 0);
+        const rendasBasePrev = totalRendas > 0
+          ? totalRendas
+          : filtrarPorVisao(estado.rendas).reduce(function (s, r) { return s + (Number(r.valor) || 0); }, 0);
+        const comprometidoPrev = valorContasPendentes + contasProx + totalFaturasCartoes;
+        const margemPrev = rendasBasePrev - comprometidoPrev;
+
         sec.innerHTML =
           '<div class="aba-cabecalho">' +
           '<div class="aba-kicker"><span>✦</span><span>PAINEL DE RESUMOS • ' + esc(formatarRotuloMes(estado.mesVisao)) + '</span></div>' +
@@ -1713,7 +1971,18 @@
           '<div style="padding:10px;border-radius:14px;background:var(--acento-suave);">' +
           '<div style="font-size:10px;font-weight:800;opacity:0.75;">INVESTIDO</div>' +
           '<div style="font-size:13px;font-weight:900;margin-top:2px;">' + fmtBRL(totalInvestidoBruto) + '</div></div>' +
-          '</div></div>' +
+          '</div>' +
+          breakdownHTML +
+          '</div>' +
+          '<div class="super-card">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+          '<div><div style="font-size:11px;font-weight:800;opacity:0.7;">PREVISÃO DO PRÓXIMO MÊS (' + esc(formatarRotuloMes(proxMesYM)) + ')</div>' +
+          '<div style="font-size:20px;font-weight:900;margin-top:2px;color:' + (margemPrev >= 0 ? '#10b981' : '#ef4444') + ';">' + (margemPrev >= 0 ? 'Sobra ' : 'Falta ') + fmtBRL(Math.abs(margemPrev)) + '</div></div>' +
+          '<span class="papel-pill" style="' + (margemPrev >= 0 ? 'background:#dcfce7;color:#166534;' : 'background:#fee2e2;color:#b91c1c;') + '">' + (margemPrev >= 0 ? 'Pode gastar' : 'Segurar gastos') + '</span>' +
+          '</div>' +
+          '<div style="font-size:12px;opacity:0.8;margin-top:6px;">Entradas base: <strong>' + fmtBRL(rendasBasePrev) + '</strong> • Comprometido (contas + faturas): <strong>' + fmtBRL(comprometidoPrev) + '</strong></div>' +
+          '<button type="button" class="btn-acao-secundario" style="margin-top:10px;" onclick="window.abrirSimuladorFuturo()">🧮 Simular entrada / gasto futuro</button>' +
+          '</div>' +
           '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">' +
           '<div class="super-card" style="margin-bottom:0;padding:12px;">' +
           '<div style="font-size:10px;font-weight:800;opacity:0.7;">ENTRADAS</div>' +
@@ -1764,7 +2033,28 @@
           '<button type="button" class="btn-acao-secundario" style="margin-top:0;padding:10px;" onclick="window.abrirModalNovaMeta()">+ Nova Meta</button>' +
           '</div></div>';
       }
-      /* ==================== 1. LANÇAMENTOS (ENTRADAS + GASTOS + CONTAS) ==================== */
+      window.abrirSimuladorFuturo = function () {
+        document.getElementById('modal-geral-titulo').textContent = '🧮 Simular Entrada / Gasto Futuro';
+        document.getElementById('modal-geral-corpo').innerHTML =
+          '<div style="font-size:12px;opacity:0.78;margin-bottom:8px;">Teste o impacto no seu saldo sem alterar nenhum lançamento real.</div>' +
+          '<label class="campo-lbl">Possível entrada (R$)</label><input type="number" id="sf-entrada" class="campo-input" step="0.01" value="0" oninput="window.calcularSimulacaoFutura()" />' +
+          '<label class="campo-lbl">Possível gasto (R$)</label><input type="number" id="sf-gasto" class="campo-input" step="0.01" value="0" oninput="window.calcularSimulacaoFutura()" />' +
+          '<div id="sf-resultado" class="super-card" style="margin-top:12px;text-align:center;"></div>';
+        window.abrirModal('modal-geral');
+        window.calcularSimulacaoFutura();
+      };
+      window.calcularSimulacaoFutura = function () {
+        const box = document.getElementById('sf-resultado');
+        if (!box) return;
+        const saldoAtual = filtrarPorVisao(estado.carteiras).reduce(function (s, w) { return s + (Number(w.saldo) || 0); }, 0);
+        const ent = parseFloat((document.getElementById('sf-entrada') || {}).value) || 0;
+        const gas = parseFloat((document.getElementById('sf-gasto') || {}).value) || 0;
+        const final = saldoAtual + ent - gas;
+        box.innerHTML = '<div style="font-size:11px;font-weight:800;opacity:0.7;text-transform:uppercase;">Saldo projetado (apenas simulação)</div>' +
+          '<div style="font-size:24px;font-weight:900;margin-top:4px;color:' + (final >= 0 ? '#10b981' : '#ef4444') + ';">' + fmtBRL(final) + '</div>' +
+          '<div style="font-size:12px;opacity:0.78;margin-top:4px;">Atual: ' + fmtBRL(saldoAtual) + ' + ' + fmtBRL(ent) + ' - ' + fmtBRL(gas) + '</div>';
+      };
+      /* ==================== 1. LANÇAMENTOS (ENTRADAS + GASTOS + CONTAS + TRANSFERÊNCIAS) ==================== */
       function ehContaAtrasada(conta) {
         if (!conta || conta.paga || !conta.vencimento) return false;
         return String(conta.vencimento) < hojeISO();
@@ -1800,6 +2090,15 @@
         const rendasMes = filtrarPorMes(filtrarPorVisao(estado.rendas), 'data');
         const gastosMes = filtrarPorMes(filtrarPorVisao(estado.gastos), 'data');
         const contasMes = filtrarPorMes(todasContas, 'vencimento');
+        const transfMes = filtrarPorMes(estado.transferencias.filter(function (t) {
+          if (estado.combinado && estado.combinado.ativo) {
+            const ids = estado.combinado.perfis || [];
+            return ids.indexOf(t.perfilId) !== -1 || ids.indexOf(t.perfilOrigemId) !== -1 || ids.indexOf(t.perfilDestinoId) !== -1;
+          }
+          const ativo = obterPerfilAtivo();
+          if (!ativo) return false;
+          return t.perfilId === ativo.id || t.perfilOrigemId === ativo.id || t.perfilDestinoId === ativo.id;
+        }), 'data');
         const itensUnificados = [];
         rendasMes.forEach(function (r) {
           itensUnificados.push({ tipo: 'renda', dataOrd: r.data || hojeISO(), item: r });
@@ -1810,6 +2109,9 @@
         contasMes.forEach(function (c) {
           itensUnificados.push({ tipo: 'conta', dataOrd: c.vencimento || hojeISO(), item: c });
         });
+        transfMes.forEach(function (t) {
+          itensUnificados.push({ tipo: 'transferencia', dataOrd: t.data || hojeISO(), item: t });
+        });
         itensUnificados.sort(function (a, b) {
           return String(b.dataOrd).localeCompare(String(a.dataOrd));
         });
@@ -1818,6 +2120,7 @@
           if (filtro === 'entradas') return entry.tipo === 'renda';
           if (filtro === 'gastos') return entry.tipo === 'gasto';
           if (filtro === 'contas') return entry.tipo === 'conta';
+          if (filtro === 'transferencias') return entry.tipo === 'transferencia';
           return true;
         });
         let html = '<div class="aba-cabecalho">' +
@@ -1842,9 +2145,10 @@
           '<button type="button" class="filtro-chip ' + (filtro === 'entradas' ? 'ativo' : '') + '" onclick="window.filtrarLancamentos(\'entradas\')">Entradas (' + rendasMes.length + ')</button>' +
           '<button type="button" class="filtro-chip ' + (filtro === 'gastos' ? 'ativo' : '') + '" onclick="window.filtrarLancamentos(\'gastos\')">Gastos (' + gastosMes.length + ')</button>' +
           '<button type="button" class="filtro-chip ' + (filtro === 'contas' ? 'ativo' : '') + '" onclick="window.filtrarLancamentos(\'contas\')">Contas (' + contasMes.length + ')</button>' +
+          '<button type="button" class="filtro-chip ' + (filtro === 'transferencias' ? 'ativo' : '') + '" onclick="window.filtrarLancamentos(\'transferencias\')">Transferências (' + transfMes.length + ')</button>' +
           '</div>';
         if (filtrados.length === 0) {
-          html += '<div class="super-card" style="text-align:center;padding:24px;"><div style="font-weight:800;">Nenhum lançamento neste filtro</div><div style="font-size:12px;opacity:0.75;margin-top:4px;">Toque no botão + para registrar uma entrada, gasto ou conta.</div></div>';
+          html += '<div class="super-card" style="text-align:center;padding:24px;"><div style="font-weight:800;">Nenhum lançamento neste filtro</div><div style="font-size:12px;opacity:0.75;margin-top:4px;">Toque no botão + para registrar uma entrada, gasto, conta ou transferência.</div></div>';
         } else {
           filtrados.forEach(function (entry) {
             const x = entry.item;
@@ -1853,21 +2157,32 @@
               html += '<div class="super-card" style="border-left:4px solid #10b981;display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
                 '<div style="min-width:0;flex:1;"><div style="font-weight:800;font-size:15px;">💰 ' + esc(x.descricao) + '</div>' +
                 '<div style="font-size:12px;opacity:0.75;">' + esc(x.categoria || 'Renda') + (w ? ' • ' + esc(w.nome) : '') + (x.data ? ' • ' + x.data : '') + '</div></div>' +
-                '<div style="text-align:right;flex-shrink:0;">' +
-                '<div style="font-weight:900;color:#10b981;">+ ' + fmtBRL(x.valor) + '</div>' +
-                '<div style="margin-top:2px;">' +
-                '<button type="button" class="btn-icone-discreto" title="Editar" onclick="window.abrirEditarLancamento(\'renda\',\'' + x.id + '\')">✏️</button>' +
-                '<button type="button" class="btn-icone-discreto" title="Excluir" onclick="window.excluirLancamento(\'renda\',\'' + x.id + '\')">🗑️</button>' +
-                '</div></div></div>';
+                '<div style="text-align:right;flex-shrink:0;"><div style="font-weight:900;color:#10b981;">+ ' + fmtBRL(x.valor) + '</div>' +
+                '<div style="margin-top:2px;"><button type="button" class="btn-icone-discreto" title="Editar" onclick="window.abrirEditarLancamento(\'renda\',\'' + x.id + '\')">✏️</button>' +
+                '<button type="button" class="btn-icone-discreto" title="Excluir" onclick="window.excluirLancamento(\'renda\',\'' + x.id + '\')">🗑️</button></div></div></div>';
             } else if (entry.tipo === 'gasto') {
-              html += '<div class="super-card" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+              const w = estado.carteiras.find(function (c) { return c.id === x.carteiraId; });
+              html += '<div class="super-card" style="border-left:4px solid #ef4444;display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
                 '<div style="min-width:0;flex:1;"><div style="font-weight:800;font-size:15px;">💸 ' + esc(x.descricao) + '</div>' +
-                '<div style="font-size:12px;opacity:0.75;">' + esc(x.categoria || 'Outros') + ' • ' + esc(x.formaPagamento || 'Pix') + (x.data ? ' • ' + x.data : '') + '</div></div>' +
+                '<div style="font-size:12px;opacity:0.75;">' + esc(x.categoria || 'Outros') + ' • ' + esc(x.formaPagamento || 'Pix') + (w ? ' • ' + esc(w.nome) : '') + (x.data ? ' • ' + x.data : '') + '</div></div>' +
+                '<div style="text-align:right;flex-shrink:0;"><div style="font-weight:900;color:#ef4444;">- ' + fmtBRL(x.valor) + '</div>' +
+                '<div style="margin-top:2px;"><button type="button" class="btn-icone-discreto" title="Editar" onclick="window.abrirEditarLancamento(\'gasto\',\'' + x.id + '\')">✏️</button>' +
+                '<button type="button" class="btn-icone-discreto" title="Excluir" onclick="window.excluirLancamento(\'gasto\',\'' + x.id + '\')">🗑️</button></div></div></div>';
+            } else if (entry.tipo === 'transferencia') {
+              const wOri = estado.carteiras.find(function (c) { return c.id === x.carteiraOrigemId; });
+              const wDest = estado.carteiras.find(function (c) { return c.id === x.carteiraDestinoId; });
+              const pOri = wOri ? estado.perfis.find(function (pf) { return pf.id === wOri.perfilId; }) : null;
+              const pDest = wDest ? estado.perfis.find(function (pf) { return pf.id === wDest.perfilId; }) : null;
+              const lblOri = wOri ? (wOri.nome + (pOri ? ' • ' + pOri.nome : '')) : 'Conta removida';
+              const lblDest = wDest ? (wDest.nome + (pDest ? ' • ' + pDest.nome : '')) : 'Conta removida';
+              html += '<div class="super-card" style="border-left:4px solid var(--acento);display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+                '<div style="min-width:0;flex:1;"><div style="font-weight:800;font-size:15px;">🔄 ' + esc(x.descricao || 'Transferência entre contas') + '</div>' +
+                '<div style="font-size:12px;opacity:0.78;">' + esc(lblOri) + ' → ' + esc(lblDest) + (x.data ? ' • ' + x.data : '') + '</div></div>' +
                 '<div style="text-align:right;flex-shrink:0;">' +
-                '<div style="font-weight:900;color:#ef4444;">- ' + fmtBRL(x.valor) + '</div>' +
+                '<div style="font-weight:900;color:var(--acento-texto);">' + fmtBRL(x.valor) + '</div>' +
                 '<div style="margin-top:2px;">' +
-                '<button type="button" class="btn-icone-discreto" title="Editar" onclick="window.abrirEditarLancamento(\'gasto\',\'' + x.id + '\')">✏️</button>' +
-                '<button type="button" class="btn-icone-discreto" title="Excluir" onclick="window.excluirLancamento(\'gasto\',\'' + x.id + '\')">🗑️</button>' +
+                '<button type="button" class="btn-icone-discreto" title="Editar" onclick="window.abrirEditarLancamento(\'transferencia\',\'' + x.id + '\')">✏️</button>' +
+                '<button type="button" class="btn-icone-discreto" title="Excluir" onclick="window.excluirLancamento(\'transferencia\',\'' + x.id + '\')">🗑️</button>' +
                 '</div></div></div>';
             } else {
               const atrasada = ehContaAtrasada(x);
@@ -1913,6 +2228,11 @@
         const opCarteiras = carteiras.map(function (w) {
           return '<option value="' + w.id + '" ' + (ativa && ativa.id === w.id ? 'selected' : '') + '>' + esc(w.nome) + ' (' + fmtBRL(w.saldo) + ')</option>';
         }).join('');
+        const opTodasCarteiras = estado.carteiras.map(function (w) {
+          const pf = estado.perfis.find(function (x) { return x.id === w.perfilId; });
+          const sufixo = pf ? ' • ' + pf.nome : '';
+          return '<option value="' + w.id + '">' + esc(w.nome + sufixo) + ' (' + fmtBRL(w.saldo) + ')</option>';
+        }).join('');
         const catsDesp = (estado.categorias.despesas || []).map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '</option>'; }).join('');
         const catsRend = (estado.categorias.rendas || []).map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '</option>'; }).join('');
         const cartoes = filtrarPorVisao(estado.cartoes).map(function (c) { return '<option value="' + c.id + '">' + esc(c.nome) + '</option>'; }).join('');
@@ -1923,12 +2243,17 @@
           '<option value="gasto" ' + (tipo === 'gasto' ? 'selected' : '') + '>💸 Gasto (Saída)</option>' +
           '<option value="renda" ' + (tipo === 'renda' ? 'selected' : '') + '>💰 Entrada / Renda (+)</option>' +
           '<option value="conta" ' + (tipo === 'conta' ? 'selected' : '') + '>📅 Conta a Pagar</option>' +
+          '<option value="transferencia" ' + (tipo === 'transferencia' ? 'selected' : '') + '>🔄 Transferência entre contas</option>' +
           '</select>' +
           '<label class="campo-lbl">Descrição</label><input type="text" id="nl-desc" class="campo-input" placeholder="Ex: Salário, Mercado, Luz..." />' +
           '<label class="campo-lbl">Valor (R$)</label><input type="number" id="nl-val" class="campo-input" step="0.01" placeholder="0,00" />' +
           '<div id="nl-box-cat-desp"><label class="campo-lbl">Categoria</label><select id="nl-cat-desp" class="campo-select">' + catsDesp + '</select></div>' +
           '<div id="nl-box-cat-rend" style="display:none;"><label class="campo-lbl">Categoria de Entrada</label><select id="nl-cat-rend" class="campo-select">' + catsRend + '</select></div>' +
           '<div id="nl-box-carteira"><label class="campo-lbl">Carteira</label><select id="nl-carteira" class="campo-select">' + opCarteiras + '</select></div>' +
+          '<div id="nl-box-transf" style="display:none;">' +
+          '<label class="campo-lbl">Conta de origem</label><select id="nl-origem" class="campo-select">' + opTodasCarteiras + '</select>' +
+          '<label class="campo-lbl">Conta de destino</label><select id="nl-destino" class="campo-select">' + opTodasCarteiras + '</select>' +
+          '</div>' +
           '<label class="campo-lbl" id="nl-lbl-data">Data</label><input type="date" id="nl-data" class="campo-input" value="' + hojeISO() + '" />' +
           '<div id="nl-box-forma"><label class="campo-lbl">Forma de pagamento</label><select id="nl-forma" class="campo-select" onchange="window.toggleCartaoLancamento()">' +
           '<option value="Pix">Pix</option><option value="Notas / Dinheiro">Notas / Dinheiro</option><option value="Crédito à vista">Crédito à vista</option><option value="Crédito parcelado">Crédito parcelado</option><option value="Débito em conta">Débito em conta</option></select></div>' +
@@ -1940,14 +2265,24 @@
       };
       window.toggleTipoLancamento = function () {
         const tipo = (document.getElementById('nl-tipo') || {}).value || 'gasto';
-        document.getElementById('nl-box-cat-desp').style.display = tipo === 'renda' ? 'none' : 'block';
+        const isTransf = tipo === 'transferencia';
+        document.getElementById('nl-box-cat-desp').style.display = (tipo === 'renda' || isTransf) ? 'none' : 'block';
         document.getElementById('nl-box-cat-rend').style.display = tipo === 'renda' ? 'block' : 'none';
-        document.getElementById('nl-box-forma').style.display = tipo === 'renda' ? 'none' : 'block';
+        document.getElementById('nl-box-forma').style.display = (tipo === 'renda' || isTransf) ? 'none' : 'block';
+        document.getElementById('nl-box-transf').style.display = isTransf ? 'block' : 'none';
         document.getElementById('nl-lbl-data').textContent = tipo === 'conta' ? 'Vencimento' : 'Data';
-        if (tipo === 'renda') {
+        if (tipo === 'renda' || isTransf) {
           document.getElementById('nl-box-cartao').style.display = 'none';
+          document.getElementById('nl-box-carteira').style.display = isTransf ? 'none' : 'block';
         } else {
           window.toggleCartaoLancamento();
+        }
+        if (isTransf) {
+          const selOri = document.getElementById('nl-origem');
+          const selDest = document.getElementById('nl-destino');
+          if (selOri && selDest && selDest.options.length > 1 && selOri.value === selDest.value) {
+            selDest.selectedIndex = 1;
+          }
         }
       };
       window.toggleCartaoLancamento = function () {
@@ -1964,6 +2299,34 @@
         const val = parseFloat(document.getElementById('nl-val').value) || 0;
         const data = document.getElementById('nl-data').value || hojeISO();
         const carteiraId = (document.getElementById('nl-carteira') || {}).value || '';
+        if (tipo === 'transferencia') {
+          const origemId = (document.getElementById('nl-origem') || {}).value || '';
+          const destinoId = (document.getElementById('nl-destino') || {}).value || '';
+          if (val <= 0) { mostrarToast('Informe um valor válido'); return; }
+          if (!origemId || !destinoId) { mostrarToast('Selecione as contas de origem e destino'); return; }
+          if (origemId === destinoId) { mostrarToast('A conta de origem e destino devem ser diferentes'); return; }
+          const wOri = estado.carteiras.find(function (w) { return w.id === origemId; });
+          const wDest = estado.carteiras.find(function (w) { return w.id === destinoId; });
+          if (!wOri || !wDest) { mostrarToast('Conta não encontrada'); return; }
+          ajustarSaldoCarteira(wOri.perfilId, -val, wOri.id);
+          ajustarSaldoCarteira(wDest.perfilId, val, wDest.id);
+          estado.transferencias.push({
+            id: novoId(),
+            perfilId: p.id,
+            perfilOrigemId: wOri.perfilId,
+            perfilDestinoId: wDest.perfilId,
+            carteiraOrigemId: wOri.id,
+            carteiraDestinoId: wDest.id,
+            descricao: desc || 'Transferência entre contas',
+            valor: val,
+            data: data
+          });
+          persistirTudo();
+          window.fecharModal('modal-geral');
+          renderTudo();
+          mostrarToast('Transferência realizada (' + fmtBRL(val) + ')!');
+          return;
+        }
         if (!desc || val <= 0) { mostrarToast('Preencha descrição e valor'); return; }
         if (tipo === 'renda') {
           const cat = document.getElementById('nl-cat-rend').value;
@@ -2009,6 +2372,28 @@
         }
       };
       window.abrirEditarLancamento = function (tipo, id) {
+        if (tipo === 'transferencia') {
+          const itemT = estado.transferencias.find(function (x) { return x.id === id; });
+          if (!itemT) return;
+          const opTodas = estado.carteiras.map(function (w) {
+            const pf = estado.perfis.find(function (x) { return x.id === w.perfilId; });
+            return '<option value="' + w.id + '">' + esc(w.nome + (pf ? ' • ' + pf.nome : '')) + ' (' + fmtBRL(w.saldo) + ')</option>';
+          }).join('');
+          document.getElementById('modal-geral-titulo').textContent = '✏️ Editar Transferência';
+          document.getElementById('modal-geral-corpo').innerHTML =
+            '<label class="campo-lbl">Descrição</label><input type="text" id="edt-desc" class="campo-input" value="' + esc(itemT.descricao || 'Transferência entre contas') + '" />' +
+            '<label class="campo-lbl">Valor (R$)</label><input type="number" id="edt-val" class="campo-input" step="0.01" value="' + (Number(itemT.valor) || 0) + '" />' +
+            '<label class="campo-lbl">Conta de origem</label><select id="edt-origem" class="campo-select">' + opTodas + '</select>' +
+            '<label class="campo-lbl">Conta de destino</label><select id="edt-destino" class="campo-select">' + opTodas + '</select>' +
+            '<label class="campo-lbl">Data</label><input type="date" id="edt-data" class="campo-input" value="' + esc(itemT.data || hojeISO()) + '" />' +
+            '<button type="button" class="btn-acao-primario" onclick="window.salvarEdicaoLancamento(\'transferencia\',\'' + id + '\')">Salvar Alterações</button>';
+          const sOri = document.getElementById('edt-origem');
+          const sDest = document.getElementById('edt-destino');
+          if (sOri) sOri.value = itemT.carteiraOrigemId || '';
+          if (sDest) sDest.value = itemT.carteiraDestinoId || '';
+          window.abrirModal('modal-geral');
+          return;
+        }
         const lista = tipo === 'renda' ? estado.rendas : (tipo === 'gasto' ? estado.gastos : estado.contas);
         const item = lista.find(function (x) { return x.id === id; });
         if (!item) return;
@@ -2027,6 +2412,36 @@
         window.abrirModal('modal-geral');
       };
       window.salvarEdicaoLancamento = function (tipo, id) {
+        if (tipo === 'transferencia') {
+          const itemT = estado.transferencias.find(function (x) { return x.id === id; });
+          if (!itemT) return;
+          const descT = (document.getElementById('edt-desc').value || '').trim() || 'Transferência entre contas';
+          const novoValT = parseFloat(document.getElementById('edt-val').value) || 0;
+          const novaOriId = (document.getElementById('edt-origem') || {}).value || '';
+          const novaDestId = (document.getElementById('edt-destino') || {}).value || '';
+          const dtT = document.getElementById('edt-data').value || hojeISO();
+          if (novoValT <= 0) { mostrarToast('Informe um valor válido'); return; }
+          if (!novaOriId || !novaDestId || novaOriId === novaDestId) { mostrarToast('Escolha contas de origem e destino diferentes'); return; }
+          const antigoValT = Number(itemT.valor) || 0;
+          ajustarSaldoCarteira(itemT.perfilOrigemId, antigoValT, itemT.carteiraOrigemId);
+          ajustarSaldoCarteira(itemT.perfilDestinoId, -antigoValT, itemT.carteiraDestinoId);
+          const wOriN = estado.carteiras.find(function (w) { return w.id === novaOriId; });
+          const wDestN = estado.carteiras.find(function (w) { return w.id === novaDestId; });
+          if (wOriN) ajustarSaldoCarteira(wOriN.perfilId, -novoValT, wOriN.id);
+          if (wDestN) ajustarSaldoCarteira(wDestN.perfilId, novoValT, wDestN.id);
+          itemT.descricao = descT;
+          itemT.valor = novoValT;
+          itemT.data = dtT;
+          itemT.carteiraOrigemId = novaOriId;
+          itemT.carteiraDestinoId = novaDestId;
+          itemT.perfilOrigemId = wOriN ? wOriN.perfilId : itemT.perfilOrigemId;
+          itemT.perfilDestinoId = wDestN ? wDestN.perfilId : itemT.perfilDestinoId;
+          persistirTudo();
+          window.fecharModal('modal-geral');
+          renderTudo();
+          mostrarToast('Transferência atualizada!');
+          return;
+        }
         const lista = tipo === 'renda' ? estado.rendas : (tipo === 'gasto' ? estado.gastos : estado.contas);
         const item = lista.find(function (x) { return x.id === id; });
         if (!item) return;
@@ -2060,27 +2475,57 @@
         mostrarToast('Lançamento atualizado!');
       };
       window.excluirLancamento = function (tipo, id) {
+        if (tipo === 'transferencia') {
+          const idxT = estado.transferencias.findIndex(function (x) { return x.id === id; });
+          if (idxT === -1) return;
+          const itemT = estado.transferencias[idxT];
+          window.confirmarExclusaoApp(
+            'Excluir a transferência "' + (itemT.descricao || 'Transferência') + '" (' + fmtBRL(itemT.valor) + ')? Os saldos serão revertidos automaticamente.',
+            function () {
+              const idxAtualT = estado.transferencias.findIndex(function (x) { return x.id === id; });
+              if (idxAtualT === -1) return;
+              const valT = Number(itemT.valor) || 0;
+              ajustarSaldoCarteira(itemT.perfilOrigemId, valT, itemT.carteiraOrigemId);
+              ajustarSaldoCarteira(itemT.perfilDestinoId, -valT, itemT.carteiraDestinoId);
+              estado.transferencias.splice(idxAtualT, 1);
+              persistirTudo();
+              renderTudo();
+              mostrarToast('Transferência excluída e saldos revertidos!');
+            },
+            'Excluir transferência',
+            'Excluir'
+          );
+          return;
+        }
         const lista = tipo === 'renda' ? estado.rendas : (tipo === 'gasto' ? estado.gastos : estado.contas);
         const idx = lista.findIndex(function (x) { return x.id === id; });
         if (idx === -1) return;
         const item = lista[idx];
-        if (!confirm('Excluir "' + item.descricao + '" (' + fmtBRL(item.valor) + ')?')) return;
-        const val = Number(item.valor) || 0;
-        if (tipo === 'renda') {
-          ajustarSaldoCarteira(item.perfilId, -val, item.carteiraId);
-        } else if (tipo === 'gasto') {
-          if (item.formaPagamento !== 'Crédito à vista' && item.formaPagamento !== 'Crédito parcelado') {
-            ajustarSaldoCarteira(item.perfilId, val, item.carteiraId);
-          }
-        } else if (tipo === 'conta' && item.paga) {
-          if (item.formaPagamento === 'Pix' || item.formaPagamento === 'Notas / Dinheiro' || item.formaPagamento === 'Débito em conta') {
-            ajustarSaldoCarteira(item.perfilId, val, item.carteiraId);
-          }
-        }
-        lista.splice(idx, 1);
-        persistirTudo();
-        renderTudo();
-        mostrarToast('Lançamento excluído!');
+        window.confirmarExclusaoApp(
+          'Excluir "' + item.descricao + '" (' + fmtBRL(item.valor) + ')?',
+          function () {
+            const idxAtual = lista.findIndex(function (x) { return x.id === id; });
+            if (idxAtual === -1) return;
+            const val = Number(item.valor) || 0;
+            if (tipo === 'renda') {
+              ajustarSaldoCarteira(item.perfilId, -val, item.carteiraId);
+            } else if (tipo === 'gasto') {
+              if (item.formaPagamento !== 'Crédito à vista' && item.formaPagamento !== 'Crédito parcelado') {
+                ajustarSaldoCarteira(item.perfilId, val, item.carteiraId);
+              }
+            } else if (tipo === 'conta' && item.paga) {
+              if (item.formaPagamento === 'Pix' || item.formaPagamento === 'Notas / Dinheiro' || item.formaPagamento === 'Débito em conta') {
+                ajustarSaldoCarteira(item.perfilId, val, item.carteiraId);
+              }
+            }
+            lista.splice(idxAtual, 1);
+            persistirTudo();
+            renderTudo();
+            mostrarToast('Lançamento excluído!');
+          },
+          'Excluir lançamento',
+          'Excluir'
+        );
       };
       /* ==================== 2. METAS (COM RITMO SUGERIDO, EDITAR E EXCLUIR) ==================== */
       function calcularRitmoMetaHTML(m) {
@@ -2209,11 +2654,19 @@
         const idx = estado.metas.findIndex(function (x) { return x.id === id; });
         if (idx === -1) return;
         const m = estado.metas[idx];
-        if (!confirm('Excluir a meta "' + m.nome + '"?')) return;
-        estado.metas.splice(idx, 1);
-        persistirTudo();
-        renderTudo();
-        mostrarToast('Meta excluída!');
+        window.confirmarExclusaoApp(
+          'Excluir a meta "' + m.nome + '"?',
+          function () {
+            const idxAtual = estado.metas.findIndex(function (x) { return x.id === id; });
+            if (idxAtual === -1) return;
+            estado.metas.splice(idxAtual, 1);
+            persistirTudo();
+            renderTudo();
+            mostrarToast('Meta excluída!');
+          },
+          'Excluir meta',
+          'Excluir'
+        );
       };
       window.abrirAporteMeta = function (metaId) {
         document.getElementById('modal-geral-titulo').textContent = 'Aportar na Meta';
@@ -2409,15 +2862,23 @@
         const idx = estado.investimentos.findIndex(function (i) { return i.id === id; });
         if (idx === -1) return;
         const inv = estado.investimentos[idx];
-        if (!confirm('Excluir o investimento "' + inv.nome + '"?')) return;
-        if (inv.metaId) {
-          const m = estado.metas.find(function (x) { return x.id === inv.metaId; });
-          if (m) m.valorAtual = Math.max(0, (Number(m.valorAtual) || 0) - (Number(inv.valorAplicado) || 0));
-        }
-        estado.investimentos.splice(idx, 1);
-        persistirTudo();
-        renderTudo();
-        mostrarToast('Investimento excluído!');
+        window.confirmarExclusaoApp(
+          'Excluir o investimento "' + inv.nome + '"?',
+          function () {
+            const idxAtual = estado.investimentos.findIndex(function (i) { return i.id === id; });
+            if (idxAtual === -1) return;
+            if (inv.metaId) {
+              const m = estado.metas.find(function (x) { return x.id === inv.metaId; });
+              if (m) m.valorAtual = Math.max(0, (Number(m.valorAtual) || 0) - (Number(inv.valorAplicado) || 0));
+            }
+            estado.investimentos.splice(idxAtual, 1);
+            persistirTudo();
+            renderTudo();
+            mostrarToast('Investimento excluído!');
+          },
+          'Excluir investimento',
+          'Excluir'
+        );
       };
       window.abrirSimuladorResgate = function (invId) {
         const inv = estado.investimentos.find(function (i) { return i.id === invId; });
@@ -2600,7 +3061,8 @@
               '<div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
               '<div><div style="font-size:16px;font-weight:800;">' + (stFat.vencida ? '🚨 ' : (stFat.proxima ? '⚠️ ' : '💳 ')) + esc(c.nome) + '</div>' +
               '<div style="font-size:12px;opacity:0.8;margin-top:2px;">Fecha dia <strong>' + (c.fechamento || 5) + '</strong> • Vence dia <strong>' + (c.vencimento || 12) + '</strong>' + tagFat + '</div></div>' +
-              '<div style="text-align:right;"><div style="font-size:10px;font-weight:800;opacity:0.7;">' + (estado.mesVisao === 'todos' ? 'TOTAL NO PERÍODO' : 'FATURA ' + esc(formatarRotuloMes(estado.mesVisao))) + '</div><div style="font-weight:900;font-size:16px;color:var(--acento-texto);">' + fmtBRL(fatura) + '</div></div>' +
+              '<div style="text-align:right;"><div style="font-size:10px;font-weight:800;opacity:0.7;">' + (estado.mesVisao === 'todos' ? 'TOTAL NO PERÍODO' : 'FATURA ' + esc(formatarRotuloMes(estado.mesVisao))) + '</div><div style="font-weight:900;font-size:16px;color:var(--acento-texto);">' + fmtBRL(fatura) + '</div>' +
+              '<div style="margin-top:2px;"><button type="button" class="btn-icone-discreto" title="Editar cartão" onclick="window.abrirEditarCartao(\'' + c.id + '\')">✏️</button><button type="button" class="btn-icone-discreto" title="Excluir cartão" onclick="window.excluirCartao(\'' + c.id + '\')">🗑️</button></div></div>' +
               '</div>' +
               '<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:10px;padding:8px 10px;border-radius:12px;background:var(--acento-suave);">' +
               '<span>Limite livre: <strong style="color:#10b981;">' + fmtBRL(disp) + '</strong></span>' +
@@ -2612,6 +3074,51 @@
         }
         sec.innerHTML = html;
       }
+      window.abrirEditarCartao = function (id) {
+        const c = estado.cartoes.find(function (x) { return x.id === id; });
+        if (!c) return;
+        document.getElementById('modal-geral-titulo').textContent = '✏️ Editar Cartão';
+        document.getElementById('modal-geral-corpo').innerHTML =
+          '<label class="campo-lbl">Nome do cartão</label><input type="text" id="ecar-nome" class="campo-input" value="' + esc(c.nome) + '" />' +
+          '<label class="campo-lbl">Limite (R$)</label><input type="number" id="ecar-lim" class="campo-input" step="0.01" value="' + (Number(c.limite) || 0) + '" />' +
+          '<label class="campo-lbl">Dia de fechamento</label><input type="number" id="ecar-fech" class="campo-input" min="1" max="31" value="' + (c.fechamento || 5) + '" />' +
+          '<label class="campo-lbl">Dia de vencimento</label><input type="number" id="ecar-venc" class="campo-input" min="1" max="31" value="' + (c.vencimento || 12) + '" />' +
+          '<button type="button" class="btn-acao-primario" onclick="window.salvarEdicaoCartao(\'' + c.id + '\')">Salvar Alterações</button>';
+        window.abrirModal('modal-geral');
+      };
+      window.salvarEdicaoCartao = function (id) {
+        const c = estado.cartoes.find(function (x) { return x.id === id; });
+        if (!c) return;
+        const nome = (document.getElementById('ecar-nome').value || '').trim();
+        if (!nome) { mostrarToast('Digite o nome do cartão'); return; }
+        c.nome = nome;
+        c.limite = parseFloat(document.getElementById('ecar-lim').value) || 0;
+        c.fechamento = parseInt(document.getElementById('ecar-fech').value, 10) || 5;
+        c.vencimento = parseInt(document.getElementById('ecar-venc').value, 10) || 12;
+        persistirTudo();
+        window.fecharModal('modal-geral');
+        renderTudo();
+        mostrarToast('Cartão atualizado!');
+      };
+      window.excluirCartao = function (id) {
+        const idx = estado.cartoes.findIndex(function (x) { return x.id === id; });
+        if (idx === -1) return;
+        const c = estado.cartoes[idx];
+        window.confirmarExclusaoApp(
+          'Excluir o cartão "' + c.nome + '"?',
+          function () {
+            const idxAtual = estado.cartoes.findIndex(function (x) { return x.id === id; });
+            if (idxAtual === -1) return;
+            estado.cartoes.splice(idxAtual, 1);
+            persistirTudo();
+            window.fecharModal('modal-geral');
+            renderTudo();
+            mostrarToast('Cartão excluído!');
+          },
+          'Excluir cartão',
+          'Excluir'
+        );
+      };
       window.abrirModalNovoCartao = function () {
         if (!obterPerfilAtivo()) { window.abrirNovoPerfil(); return; }
         document.getElementById('modal-geral-titulo').textContent = '💳 Novo Cartão';
@@ -3065,108 +3572,81 @@
           metaNome: 'Cofre de Reserva', metaEmoji: '🏦',
           pilula: 'Antes de comprar, pergunte: eu preciso disso agora ou é só vontade do momento?',
           desafios: [
-            { id: 'd-neg-1', titulo: 'Primeira reserva', desc: 'Separar parte da mesada antes de gastar.', estrelas: 2 },
-            { id: 'd-neg-2', titulo: 'Planejador esperto', desc: 'Criar um sonho com valor definido.', estrelas: 3 }
+            { id: 'd-neg-1', titulo: 'Meta de reserva', desc: 'Separar pelo menos 10% da mesada.', estrelas: 3 },
+            { id: 'd-neg-2', titulo: 'Pesquisa de preço', desc: 'Comparar 2 preços antes de comprar.', estrelas: 2 }
           ]
         },
         aventura: {
-          nome: 'Aventura', icone: '🧭', kicker: 'MAPA DO TESOURO',
-          titulo: 'Próxima parada:', destaque: 'seu tesouro!',
-          metaNome: 'Trilha de Expedição', metaEmoji: '🗺️',
-          pilula: 'Cada moeda guardada é um passo firme na trilha até a sua grande conquista!',
+          nome: 'Aventura', icone: '🗺️', kicker: 'EXPEDIÇÃO DO TESOURO',
+          titulo: 'Rumo ao próximo', destaque: 'grande tesouro!',
+          metaNome: 'Mapa do Tesouro', metaEmoji: '🧭',
+          pilula: 'Todo explorador guarda suprimentos antes de uma grande viagem. Sua mesada é seu mapa!',
           desafios: [
-            { id: 'd-ave-1', titulo: '3 dias sem impulso', desc: 'Ficar 3 dias sem gastar por impulso.', estrelas: 3 },
-            { id: 'd-ave-2', titulo: 'Metade da trilha', desc: 'Chegar a 50% de um sonho.', estrelas: 3 }
+            { id: 'd-av-1', titulo: 'Primeira parada', desc: 'Adicionar moedas no seu mapa do tesouro.', estrelas: 2 },
+            { id: 'd-av-2', titulo: 'Acampamento seguro', desc: 'Ficar 3 dias sem gastar com doces extras.', estrelas: 3 }
           ]
         },
         gamer: {
-          nome: 'Gamer', icone: '🕹️', kicker: 'FASE ATUAL',
-          titulo: 'Carregando XP', destaque: 'para o próximo nível!',
-          metaNome: 'Barra de Energia / XP', metaEmoji: '⚡',
-          pilula: 'Guardar moedas antes de gastar garante energia extra para destravar itens maiores!',
+          nome: 'Gamer', icone: '🎮', kicker: 'CENTRAL DE MISSÕES',
+          titulo: 'Evolua seu nível', destaque: 'e ganhe moedas!',
+          metaNome: 'Barra de XP', metaEmoji: '⚡',
+          pilula: 'Cada moeda guardada é XP para o seu inventário do futuro. Não gaste tudo no primeiro nível!',
           desafios: [
-            { id: 'd-gam-1', titulo: 'Combo de tarefas', desc: 'Concluir 2 tarefas seguidas.', estrelas: 2 },
-            { id: 'd-gam-2', titulo: 'Subir de nível', desc: 'Aumentar o saldo do seu cofrinho.', estrelas: 3 }
+            { id: 'd-gam-1', titulo: 'Combo de economia', desc: 'Guardar uma parte da mesada sem zerar o saldo.', estrelas: 2 },
+            { id: 'd-gam-2', titulo: 'Boss da paciência', desc: 'Esperar 24h antes de pedir algo novo.', estrelas: 3 }
           ]
         },
         fantasia: {
-          nome: 'Fantasia', icone: '🐉', kicker: 'REINO ENCANTADO',
-          titulo: 'Juntando gemas', destaque: 'para sua magia!',
-          metaNome: 'Frasco de Poção', metaEmoji: '🧪',
-          pilula: 'Quando você espera e guarda suas gemas, seus sonhos ganham força mágica!',
+          nome: 'Fantasia', icone: '✨', kicker: 'REINO DOS SONHOS',
+          titulo: 'Construa sua magia', destaque: 'um pouco por dia!',
+          metaNome: 'Baú Mágico', metaEmoji: '🧰',
+          pilula: 'Pequenos gestos todos os dias transformam moedas simples em grandes conquistas mágicas!',
           desafios: [
-            { id: 'd-fan-1', titulo: 'Poção brilhante', desc: 'Guardar valor em um frasco de sonho.', estrelas: 2 },
-            { id: 'd-fan-2', titulo: 'Guardião das gemas', desc: 'Completar uma semana cuidando da mesada.', estrelas: 3 }
+            { id: 'd-fan-1', titulo: 'Feitiço da paciência', desc: 'Guardar moedas no Baú Mágico esta semana.', estrelas: 2 },
+            { id: 'd-fan-2', titulo: 'Guardião das estrelas', desc: 'Completar uma tarefa combinada com o ADM.', estrelas: 3 }
           ]
         }
       };
-      const QUIZ_INFANTIL = [
-        {
-          id: 'q1',
-          trilha: 'Trilha 1 • Primeiras Escolhas',
-          pergunta: 'Você ganhou R$ 20 de mesada e quer um brinquedo de R$ 30. Qual a melhor escolha?',
-          opcoes: [
-            { texto: 'Guardar os R$ 20 e esperar juntar mais R$ 10', correta: true },
-            { texto: 'Gastar tudo hoje em doces e esquecer o brinquedo', correta: false }
-          ]
-        },
-        {
-          id: 'q2',
-          trilha: 'Trilha 1 • Primeiras Escolhas',
-          pergunta: 'Qual é a diferença entre necessidade e desejo?',
-          opcoes: [
-            { texto: 'Necessidade é o que precisamos; desejo é só vontade', correta: true },
-            { texto: 'São exatamente a mesma coisa', correta: false }
-          ]
-        },
-        {
-          id: 'q3',
-          trilha: 'Trilha 2 • Hábitos do Futuro',
-          pergunta: 'Por que é bom separar parte da mesada assim que ela chega?',
-          opcoes: [
-            { texto: 'Para garantir que seus sonhos cresçam primeiro', correta: true },
-            { texto: 'Para não sobrar nada para guardar', correta: false }
-          ]
-        },
-        {
-          id: 'q4',
-          trilha: 'Trilha 2 • Hábitos do Futuro',
-          pergunta: 'Você viu uma promoção relâmpago de algo que não estava planejando. O que fazer?',
-          opcoes: [
-            { texto: 'Esperar um dia e pensar se realmente precisa', correta: true },
-            { texto: 'Comprar correndo só porque está barato', correta: false }
-          ]
-        }
-      ];
-      const GLOSSARIO_INFANTIL = [
-        { termo: '🪙 Mesada', desc: 'Um dinheirinho combinado que você recebe para aprender a cuidar e escolher.' },
-        { termo: '🎯 Meta / Sonho', desc: 'Um objetivo que você quer alcançar juntando um pouco de cada vez.' },
-        { termo: '🧾 Orçamento', desc: 'O plano de quanto dinheiro entra e quanto pode sair sem faltar.' },
-        { termo: '💵 Troco', desc: 'O dinheiro que volta para você quando paga com uma nota maior que o preço.' },
-        { termo: '🌱 Rendimento', desc: 'Quando o dinheiro guardado cresce um pouquinho a mais com o tempo.' }
+      const QUIZ_INFANTIL_BASICO = [
+        { p: 'Se você guardar R$ 2 por dia, em 5 dias terá quanto?', op: ['R$ 8', 'R$ 10', 'R$ 12'], cert: 1, explic: '2 + 2 + 2 + 2 + 2 = R$ 10!' },
+        { p: 'Qual é a melhor atitude antes de comprar algo caro?', op: ['Comprar na hora sem pensar', 'Esperar, pesquisar e planejar', 'Gastar toda a mesada'], cert: 1, explic: 'Esperar e planejar evita arrependimentos!' },
+        { p: 'Guardar um pouco da mesada serve para:', op: ['Realizar sonhos maiores', 'Perder dinheiro', 'Nunca poder comprar nada'], cert: 0, explic: 'Guardar aos poucos ajuda a alcançar sonhos grandes!' }
       ];
       function ehPerfilInfantil() {
         const p = obterPerfilAtivo();
-        return !!(p && p.papel === 'INFANTIL' && !estado.combinado.ativo);
+        return !!(p && p.papel === 'INFANTIL' && !(estado.combinado && estado.combinado.ativo));
       }
-      function obterTemaInfantil(perfil) {
-        const chave = (perfil && perfil.temaInfantil && TEMAS_INFANTIS[perfil.temaInfantil]) ? perfil.temaInfantil : 'aventura';
+      function obterTemaInfantil(p) {
+        const chave = (p && p.temaInfantil && TEMAS_INFANTIS[p.temaInfantil]) ? p.temaInfantil : 'aventura';
         return { chave: chave, dados: TEMAS_INFANTIS[chave] };
       }
-      function obterRotulosAbasInfantil(chaveTema) {
-        switch (chaveTema) {
-          case 'criativo':
-            return { penultima: '🏆 Tarefas', ultima: '🧠 Desafio de Aprendizagem' };
-          case 'aventura':
-            return { penultima: '🏆 Missões', ultima: '🧠 Trilhas de Aprendizagem' };
-          case 'gamer':
-            return { penultima: '🏆 Missões', ultima: '🧠 Desafios de Aprendizagem' };
-          case 'fantasia':
-            return { penultima: '🏆 Missões', ultima: '🧠 Trilhas de Aprendizagem' };
-          default:
-            return { penultima: '🏆 Missões', ultima: '🧠 Trilhas de Aprendizagem' };
+      function aplicarModoInfantilUI() {
+        const ativo = ehPerfilInfantil();
+        document.body.classList.toggle('modo-infantil', ativo);
+        Object.keys(TEMAS_INFANTIS).forEach(function (k) {
+          document.body.classList.remove('infantil-' + k);
+        });
+        const barraAdulto = document.getElementById('barra-abas');
+        const barraInf = document.getElementById('barra-abas-infantil');
+        if (barraAdulto) barraAdulto.style.display = ativo ? 'none' : 'flex';
+        if (barraInf) barraInf.style.display = ativo ? 'flex' : 'none';
+        if (ativo) {
+          const t = obterTemaInfantil(obterPerfilAtivo());
+          document.body.classList.add('infantil-' + t.chave);
+          const abaPen = document.getElementById('aba-inf-penultima');
+          const abaUlt = document.getElementById('aba-inf-ultima');
+          if (abaPen) {
+            abaPen.textContent = (t.chave === 'aventura' || t.chave === 'gamer' || t.chave === 'fantasia') ? '🏆 Missões' : '✅ Tarefas';
+          }
+          if (abaUlt) {
+            abaUlt.textContent = '🧠 Trilhas de aprendizagem';
+          }
         }
       }
+      window.toggleMenuTemaInfantil = function () {
+        estado.menuTemaInfAberto = !estado.menuTemaInfAberto;
+        renderTopo();
+      };
       window.trocarTemaInfantil = function (chave) {
         const p = obterPerfilAtivo();
         if (!p || !TEMAS_INFANTIS[chave]) return;
@@ -3174,11 +3654,7 @@
         estado.menuTemaInfAberto = false;
         persistirTudo();
         renderTudo();
-        mostrarToast(TEMAS_INFANTIS[chave].icone + ' Tema ' + TEMAS_INFANTIS[chave].nome + ' ativado!');
-      };
-      window.toggleMenuTemaInfantil = function () {
-        estado.menuTemaInfAberto = !estado.menuTemaInfAberto;
-        renderTopo();
+        mostrarToast('Tema "' + TEMAS_INFANTIS[chave].nome + '" ativado!');
       };
       window.trocarAbaInfantil = function (aba) {
         estado.abaInfantilAtiva = aba;
@@ -3188,391 +3664,374 @@
         document.querySelectorAll('.painel-aba').forEach(function (sec) {
           sec.classList.toggle('ativo', sec.id === 'painel-' + aba);
         });
-        renderModoInfantil();
+        renderAbaInfantilAtual();
       };
-      function renderModoInfantil() {
-        const perfil = obterPerfilAtivo();
-        if (!perfil) return;
-        const temaInfo = obterTemaInfantil(perfil);
-        const t = temaInfo.dados;
-        const pid = perfil.id;
-        const w = obterCarteiraAlvo(pid);
-        const saldo = w ? (Number(w.saldo) || 0) : 0;
-        const gastosInf = estado.gastos.filter(function (g) { return g.perfilId === pid; });
-        const totalGastos = gastosInf.reduce(function (s, g) { return s + (Number(g.valor) || 0); }, 0);
-        const estrelas = Number(estado.estrelasInfantis[pid]) || 0;
-        const secMesada = document.getElementById('painel-inf-mesada');
-        if (secMesada) {
-          let h = '<div class="aba-cabecalho">' +
-            '<div class="aba-kicker"><span>✦</span><span>' + t.kicker + '</span></div>' +
-            '<h1 class="aba-titulo-grande">' + t.titulo + '<span class="aba-titulo-destaque">' + t.destaque + '</span></h1>' +
-            '</div>' +
-            '<div class="super-card">' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-            '<div><div style="font-size:11px;font-weight:800;opacity:0.7;">MEU SALDO DA MESADA</div>' +
-            '<div style="font-size:26px;font-weight:900;color:var(--inf-acento,#7c3aed);">' + fmtBRL(saldo) + '</div></div>' +
-            '<div style="text-align:right;"><div style="font-size:11px;font-weight:800;opacity:0.7;">ESTRELAS</div>' +
-            '<div style="font-size:20px;font-weight:900;">⭐ ' + estrelas + '</div></div>' +
-            '</div>' +
-            '<div style="display:flex;gap:8px;margin-top:12px;">' +
-            '<button type="button" class="btn-acao-primario" style="margin-top:0;flex:1;" onclick="window.abrirModalMesadaInfantil()">+ Receber Mesada</button>' +
-            '<button type="button" class="btn-acao-secundario" style="margin-top:0;flex:1;" onclick="window.abrirModalNovoLancamento(\'gasto\')">- Registrar Gasto</button>' +
-            '</div>' +
-            '</div>' +
-            '<div class="super-card" style="background:var(--inf-suave);">' +
-            '<div style="font-size:11px;font-weight:800;color:var(--inf-acento,#7c3aed);">💡 PÍLULA DO DIA</div>' +
-            '<div style="font-size:13px;font-weight:700;margin-top:4px;">' + esc(t.pilula) + '</div>' +
-            '</div>' +
-            '<div class="super-card">' +
-            '<div style="font-size:12px;font-weight:800;opacity:0.75;margin-bottom:6px;">ÚLTIMOS GASTOS (' + fmtBRL(totalGastos) + ')</div>' +
-            (gastosInf.length === 0
-              ? '<div style="font-size:12px;opacity:0.7;">Nenhum gasto registrado ainda.</div>'
-              : gastosInf.slice(-4).reverse().map(function (g) {
-                  return '<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid rgba(148,163,184,0.2);font-size:13px;"><span>' + esc(g.descricao) + '</span><strong>- ' + fmtBRL(g.valor) + '</strong></div>';
-                }).join('')) +
-            '</div>';
-          secMesada.innerHTML = h;
-        }
-        const secSonhos = document.getElementById('painel-inf-sonhos');
-        if (secSonhos) {
-          const metasInf = estado.metas.filter(function (m) { return m.perfilId === pid; });
-          let hs = '<div class="aba-cabecalho">' +
-            '<div class="aba-kicker"><span>✦</span><span>' + t.kicker + ' • SONHOS</span></div>' +
-            '<h1 class="aba-titulo-grande">Enchendo seu<span class="aba-titulo-destaque">' + t.metaNome + '</span></h1>' +
-            '</div>';
-          if (metasInf.length === 0) {
-            hs += '<div class="super-card" style="text-align:center;padding:24px;"><div style="font-size:32px;margin-bottom:6px;">' + t.metaEmoji + '</div><div style="font-weight:800;">Nenhum sonho criado ainda</div><div style="font-size:12px;opacity:0.75;margin-top:4px;">Toque no + para criar seu primeiro ' + t.metaNome + '</div></div>';
-          } else {
-            hs += metasInf.map(function (m) {
-              const atual = Number(m.valorAtual) || 0;
-              const alvo = Math.max(1, Number(m.valorAlvo) || 1);
-              const pct = Math.min(100, (atual / alvo) * 100);
-              return '<div class="super-card">' +
-                '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-                '<div style="font-size:16px;font-weight:800;">' + t.metaEmoji + ' ' + esc(m.nome) + '</div>' +
-                '<span class="papel-pill">' + pct.toFixed(0) + '%</span>' +
-                '</div>' +
-                '<div class="inf-visual-meta">' +
-                '<div style="font-size:12px;font-weight:700;">' + fmtBRL(atual) + ' de ' + fmtBRL(alvo) + '</div>' +
-                '<div class="barra-meta-unica"><div class="barra-meta-fill ' + (pct >= 100 ? 'concluida' : '') + '" style="width:' + pct + '%;background:linear-gradient(90deg,var(--inf-acento,#7c3aed),var(--inf-acento-2,#a855f7));"></div></div>' +
-                '</div>' +
-                '<button type="button" class="btn-acao-primario" style="margin-top:10px;" onclick="window.abrirAporteMeta(\'' + m.id + '\')">+ Guardar no ' + t.metaNome + '</button>' +
-                '</div>';
-            }).join('');
-          }
-          secSonhos.innerHTML = hs;
-        }
-        const secTarefas = document.getElementById('painel-inf-tarefas');
-        if (secTarefas) {
-          const minhasTarefas = estado.tarefasInfantis.filter(function (tf) { return tf.perfilId === pid; });
-          let bloqueioAnterior = false;
-          const passosAdm = minhasTarefas.map(function (tf, idx) {
-            const concluidaOuAprovada = !!(tf.concluida || tf.aprovada);
-            const liberada = !bloqueioAnterior;
-            if (!concluidaOuAprovada) {
-              bloqueioAnterior = true;
-            }
-            const statusTxt = tf.aprovada
-              ? '✅ Aprovada e paga'
-              : (tf.concluida ? '⏳ Aguardando aprovação do ADM' : (liberada ? '🟢 Passo atual da trilha' : '🔒 Conclua a etapa anterior'));
-            return '<div class="trilha-no ' + (!liberada ? 'bloqueada' : (!concluidaOuAprovada ? 'atual' : '')) + '">' +
-              '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
-              '<div>' +
-              '<div style="font-size:10px;font-weight:800;opacity:0.7;">ETAPA ' + (idx + 1) + ' DA TRILHA</div>' +
-              '<div style="font-weight:800;font-size:13px;">' + esc(tf.titulo) + '</div>' +
-              '<div style="font-size:11px;opacity:0.78;">Recompensa: <strong>' + fmtBRL(tf.valor) + '</strong> • ' + statusTxt + '</div>' +
-              '</div>' +
-              (!tf.concluida && liberada
-                ? '<button type="button" onclick="window.concluirTarefaInfantil(\'' + tf.id + '\')" style="background:var(--inf-acento,#7c3aed);color:#fff;border:none;border-radius:10px;padding:7px 11px;font-size:11px;font-weight:800;cursor:pointer;">Fiz!</button>'
-                : (tf.aprovada ? '<span class="papel-pill" style="background:#dcfce7;color:#166534;">✓</span>' : '')) +
-              '</div></div>';
-          }).join('');
-          const mapaDesafios = estado.desafiosInfantis[pid] || {};
-          let bloqueioDesafio = false;
-          const passosDesafios = t.desafios.map(function (df, idx) {
-            const feito = !!mapaDesafios[df.id];
-            const liberado = !bloqueioDesafio;
-            if (!feito) {
-              bloqueioDesafio = true;
-            }
-            return '<div class="trilha-no ' + (!liberado ? 'bloqueada' : (!feito ? 'atual' : '')) + '">' +
-              '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
-              '<div>' +
-              '<div style="font-size:10px;font-weight:800;opacity:0.7;">POSTO ' + (idx + 1) + ' • ' + t.nome.toUpperCase() + '</div>' +
-              '<div style="font-weight:800;font-size:13px;">' + esc(df.titulo) + '</div>' +
-              '<div style="font-size:11px;opacity:0.75;">' + esc(df.desc) + ' (+' + df.estrelas + ' ⭐)</div>' +
-              '</div>' +
-              (feito
-                ? '<span class="papel-pill" style="background:#dcfce7;color:#166534;">✓ Feito</span>'
-                : (liberado
-                  ? '<button type="button" onclick="window.concluirDesafioInfantil(\'' + df.id + '\',' + df.estrelas + ')" style="background:var(--inf-suave);color:var(--inf-acento,#7c3aed);border:none;border-radius:10px;padding:7px 11px;font-size:11px;font-weight:800;cursor:pointer;">Concluir</button>'
-                  : '<span style="font-size:11px;font-weight:700;opacity:0.7;">🔒</span>')) +
-              '</div></div>';
-          }).join('');
-          let ht = '<div class="aba-cabecalho">' +
-            '<div class="aba-kicker"><span>✦</span><span>TRILHAS DE MISSÃO • ' + t.nome.toUpperCase() + '</span></div>' +
-            '<h1 class="aba-titulo-grande">Avance passo a passo<span class="aba-titulo-destaque">na sua trilha!</span></h1>' +
-            '</div>' +
-            '<div class="super-card">' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
-            '<div style="font-size:15px;font-weight:800;">🗺️ Trilha de Missões do ADM</div>' +
-            '<button type="button" onclick="window.abrirModalTarefasAdm()" style="background:none;border:none;color:var(--inf-acento,#7c3aed);font-size:12px;font-weight:800;cursor:pointer;">Gerenciar (ADM)</button>' +
-            '</div>' +
-            (minhasTarefas.length === 0
-              ? '<div style="font-size:12px;opacity:0.75;">Nenhuma missão cadastrada pelo ADM ainda.</div>'
-              : passosAdm) +
-            '</div>' +
-            '<div class="super-card"><div style="font-size:15px;font-weight:800;margin-bottom:8px;">' + t.icone + ' Trilha de Desafios • ' + t.nome + '</div>' +
-            passosDesafios +
-            '</div>';
-          secTarefas.innerHTML = ht;
-        }
-        const secAprender = document.getElementById('painel-inf-aprender');
-        if (secAprender) {
-          const hoje = hojeISO();
-          const registroDiario = estado.trilhaDiariaInf[pid] || { ultimoDia: '', respondidas: {} };
-          const respondidasMap = registroDiario.respondidas || {};
-          const jaRespondeuHoje = registroDiario.ultimoDia === hoje;
-          const proximaPergunta = QUIZ_INFANTIL.find(function (q) { return !respondidasMap[q.id]; });
-          const concluidoTotal = QUIZ_INFANTIL.filter(function (q) { return !!respondidasMap[q.id]; }).length;
-          let ha = '<div class="aba-cabecalho">' +
-            '<div class="aba-kicker"><span>✦</span><span>TRILHAS DIÁRIAS • 1 PERGUNTA POR DIA</span></div>' +
-            '<h1 class="aba-titulo-grande">Um passo por dia,<span class="aba-titulo-destaque">sempre crescendo!</span></h1>' +
-            '</div>';
-          ha += '<div class="super-card">' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-            '<div><div style="font-size:11px;font-weight:800;opacity:0.7;">PROGRESSO DA TRILHA</div>' +
-            '<div style="font-size:18px;font-weight:900;color:var(--inf-acento,#7c3aed);">' + concluidoTotal + ' de ' + QUIZ_INFANTIL.length + ' perguntas</div></div>' +
-            '<div style="font-size:18px;font-weight:900;">⭐ ' + estrelas + '</div>' +
-            '</div>' +
-            '<div class="barra-meta-unica"><div class="barra-meta-fill" style="width:' + ((concluidoTotal / Math.max(1, QUIZ_INFANTIL.length)) * 100) + '%;background:linear-gradient(90deg,var(--inf-acento,#7c3aed),var(--inf-acento-2,#a855f7));"></div></div>' +
-            '</div>';
-          if (!proximaPergunta) {
-            ha += '<div class="super-card" style="text-align:center;">' +
-              '<div style="font-size:28px;">🏆</div>' +
-              '<div style="font-size:16px;font-weight:900;margin-top:6px;">Trilha de aprendizado concluída!</div>' +
-              '<div style="font-size:12px;opacity:0.78;margin-top:4px;">Você respondeu todas as perguntas diárias disponíveis.</div>' +
-              '</div>';
-          } else if (jaRespondeuHoje) {
-            ha += '<div class="super-card" style="background:var(--inf-suave);">' +
-              '<div style="font-size:12px;font-weight:900;color:var(--inf-acento,#7c3aed);">⏳ PRÓXIMA PERGUNTA DESBLOQUEIA AMANHÃ</div>' +
-              '<div style="font-size:14px;font-weight:800;margin-top:6px;">Você já completou a pergunta de hoje (' + hoje + ').</div>' +
-              '<div style="font-size:12px;opacity:0.8;margin-top:4px;">Próxima etapa: <strong>' + esc(proximaPergunta.trilha) + '</strong></div>' +
-              '</div>';
-          } else {
-            ha += '<div class="super-card trilha-no atual" style="margin-bottom:14px;">' +
-              '<div style="font-size:11px;font-weight:800;color:var(--inf-acento,#7c3aed);margin-bottom:4px;">🟢 PERGUNTA DO DIA • ' + esc(proximaPergunta.trilha) + '</div>' +
-              '<div style="font-weight:800;font-size:15px;margin-bottom:8px;">🧠 ' + esc(proximaPergunta.pergunta) + '</div>' +
-              proximaPergunta.opcoes.map(function (op) {
-                return '<button type="button" onclick="window.responderQuizInfantil(\'' + proximaPergunta.id + '\',' + (op.correta ? 'true' : 'false') + ')" style="width:100%;text-align:left;padding:10px 12px;border-radius:12px;border:1.5px solid #e2e8f0;background:transparent;font-size:12px;font-weight:700;margin-top:6px;cursor:pointer;">' + esc(op.texto) + '</button>';
-              }).join('') +
-              '</div>';
-          }
-          ha += '<div class="super-card"><div style="font-size:14px;font-weight:800;margin-bottom:8px;">🗺️ Etapas da Trilha</div>' +
-            QUIZ_INFANTIL.map(function (q, idx) {
-              const feita = !!respondidasMap[q.id];
-              const ehAtual = !feita && !jaRespondeuHoje && proximaPergunta && proximaPergunta.id === q.id;
-              return '<div style="padding:7px 0;border-bottom:1px solid rgba(148,163,184,0.2);display:flex;justify-content:space-between;align-items:center;font-size:12px;">' +
-                '<div><strong>Passo ' + (idx + 1) + ':</strong> ' + esc(q.trilha) + '</div>' +
-                '<span>' + (feita ? '✅ Feita' : (ehAtual ? '🟢 Hoje' : '🔒 Em breve')) + '</span>' +
-                '</div>';
-            }).join('') +
-            '</div>';
-          ha += '<div class="super-card"><div style="font-size:15px;font-weight:800;margin-bottom:8px;">📖 Glossário Lúdico</div>' +
-            GLOSSARIO_INFANTIL.map(function (g) {
-              return '<div style="padding:7px 0;border-bottom:1px solid rgba(148,163,184,0.2);"><div style="font-weight:800;font-size:13px;">' + g.termo + '</div><div style="font-size:12px;opacity:0.8;">' + g.desc + '</div></div>';
-            }).join('') +
-            '</div>';
-          secAprender.innerHTML = ha;
-        }
+      function estrelasDoPerfil(pid) {
+        return Number(estado.estrelasInfantis[pid]) || 0;
       }
-      window.abrirModalMesadaInfantil = function () {
+      function somarEstrelasPerfil(pid, qtd) {
+        estado.estrelasInfantis[pid] = Math.max(0, estrelasDoPerfil(pid) + (Number(qtd) || 0));
+      }
+      function renderInfMesada() {
+        const sec = document.getElementById('painel-inf-mesada');
         const p = obterPerfilAtivo();
-        if (!p) return;
-        document.getElementById('modal-geral-titulo').textContent = 'Receber Mesada 🪙';
+        if (!sec || !p) return;
+        const t = obterTemaInfantil(p).dados;
+        const carteiras = filtrarPorVisao(estado.carteiras);
+        const total = carteiras.reduce(function (s, w) { return s + (Number(w.saldo) || 0); }, 0);
+        const movs = [];
+        filtrarPorVisao(estado.rendas).forEach(function (r) { movs.push({ tipo: 'in', desc: r.descricao, val: r.valor, data: r.data || hojeISO() }); });
+        filtrarPorVisao(estado.gastos).forEach(function (g) { movs.push({ tipo: 'out', desc: g.descricao, val: g.valor, data: g.data || hojeISO() }); });
+        movs.sort(function (a, b) { return String(b.data).localeCompare(String(a.data)); });
+        const estrelas = estrelasDoPerfil(p.id);
+        sec.innerHTML =
+          '<div class="aba-cabecalho">' +
+          '<div class="aba-kicker"><span>' + t.icone + '</span><span>' + t.kicker + '</span></div>' +
+          '<h1 class="aba-titulo-grande">' + t.titulo + '<span class="aba-titulo-destaque">' + t.destaque + '</span></h1>' +
+          '</div>' +
+          '<div class="super-card" style="text-align:center;border-color:var(--inf-acento);">' +
+          '<div style="font-size:11px;font-weight:800;opacity:0.7;">MINHA MESADA</div>' +
+          '<div style="font-size:32px;font-weight:900;color:var(--inf-acento);margin:4px 0;">' + fmtBRL(total) + '</div>' +
+          '<div style="display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;background:var(--inf-suave);font-size:12px;font-weight:800;color:var(--inf-acento);">⭐ ' + estrelas + ' estrela(s)</div>' +
+          '<div style="display:flex;gap:8px;margin-top:14px;">' +
+          '<button type="button" class="btn-acao-primario" style="margin-top:0;flex:1;background:var(--inf-acento);" onclick="window.abrirMovInfantil(\'renda\')">+ Ganhei</button>' +
+          '<button type="button" class="btn-acao-secundario" style="margin-top:0;flex:1;" onclick="window.abrirMovInfantil(\'gasto\')">- Gastei</button>' +
+          '</div></div>' +
+          '<div class="super-card">' +
+          '<div style="font-weight:800;font-size:14px;margin-bottom:8px;">Últimos movimentos</div>' +
+          (movs.length === 0
+            ? '<div style="font-size:12px;opacity:0.75;text-align:center;padding:10px;">Nenhum movimento ainda. Use "+ Ganhei" ou "- Gastei"!</div>'
+            : movs.slice(0, 10).map(function (m) {
+              return '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid rgba(148,163,184,0.18);">' +
+                '<div><div style="font-size:14px;font-weight:700;">' + (m.tipo === 'in' ? '🪙 ' : '🛍️ ') + esc(m.desc) + '</div><div style="font-size:11px;opacity:0.65;">' + esc(m.data) + '</div></div>' +
+                '<div style="font-weight:900;color:' + (m.tipo === 'in' ? '#10b981' : '#ef4444') + ';">' + (m.tipo === 'in' ? '+' : '-') + fmtBRL(m.val) + '</div>' +
+                '</div>';
+            }).join('')) +
+          '</div>';
+      }
+      window.abrirMovInfantil = function (tipo) {
+        document.getElementById('modal-geral-titulo').textContent = tipo === 'renda' ? '🪙 Ganhei!' : '🛍️ Gastei!';
         document.getElementById('modal-geral-corpo').innerHTML =
-          '<label class="campo-lbl">Valor da mesada (R$)</label>' +
-          '<input type="number" id="inf-mesada-val" class="campo-input" step="0.01" placeholder="0,00" />' +
-          '<button type="button" class="btn-acao-primario" onclick="window.salvarMesadaInfantil(\'' + p.id + '\')">Adicionar na carteira</button>';
+          '<label class="campo-lbl">O que foi?</label><input type="text" id="infm-desc" class="campo-input" placeholder="' + (tipo === 'renda' ? 'Ex: Mesada, Tarefa...' : 'Ex: Lanche, Gibi...') + '" />' +
+          '<label class="campo-lbl">Valor (R$)</label><input type="number" id="infm-val" class="campo-input" step="0.01" placeholder="0,00" />' +
+          '<button type="button" class="btn-acao-primario" style="background:var(--inf-acento);" onclick="window.salvarMovInfantil(\'' + tipo + '\')">Salvar</button>';
         window.abrirModal('modal-geral');
       };
-      window.salvarMesadaInfantil = function (pid) {
-        const val = parseFloat(document.getElementById('inf-mesada-val').value) || 0;
-        if (val <= 0) { mostrarToast('Digite um valor válido'); return; }
-        const w = obterCarteiraAlvo(pid);
-        if (w) w.saldo = (Number(w.saldo) || 0) + val;
+      window.salvarMovInfantil = function (tipo) {
+        const p = obterPerfilAtivo();
+        if (!p) return;
+        const desc = (document.getElementById('infm-desc').value || '').trim();
+        const val = parseFloat(document.getElementById('infm-val').value) || 0;
+        if (!desc || val <= 0) { mostrarToast('Preencha o nome e o valor!'); return; }
+        const w = obterCarteiraAlvo(p.id);
+        const wId = w ? w.id : '';
+        if (tipo === 'renda') {
+          estado.rendas.push({ id: novoId(), perfilId: p.id, descricao: desc, valor: val, categoria: 'Mesada', carteiraId: wId, data: hojeISO() });
+          ajustarSaldoCarteira(p.id, val, wId);
+        } else {
+          estado.gastos.push({ id: novoId(), perfilId: p.id, descricao: desc, valor: val, categoria: 'Outros', formaPagamento: 'Notas / Dinheiro', carteiraId: wId, data: hojeISO() });
+          ajustarSaldoCarteira(p.id, -val, wId);
+        }
         persistirTudo();
         window.fecharModal('modal-geral');
         renderTudo();
-        mostrarToast('🪙 Mesada adicionada!');
+        mostrarToast(tipo === 'renda' ? 'Mais moedas na mesada!' : 'Gasto anotado!');
       };
-      window.concluirTarefaInfantil = function (id) {
+      function renderInfSonhos() {
+        const sec = document.getElementById('painel-inf-sonhos');
+        const p = obterPerfilAtivo();
+        if (!sec || !p) return;
+        const t = obterTemaInfantil(p).dados;
+        const lista = filtrarPorVisao(estado.metas);
+        sec.innerHTML =
+          '<div class="aba-cabecalho">' +
+          '<div class="aba-kicker"><span>' + t.metaEmoji + '</span><span>MEUS SONHOS</span></div>' +
+          '<h1 class="aba-titulo-grande">' + t.metaNome + '<span class="aba-titulo-destaque">ganhando forma</span></h1>' +
+          '</div>' +
+          (lista.length === 0
+            ? '<div class="super-card" style="text-align:center;padding:24px;"><div style="font-size:32px;margin-bottom:6px;">' + t.metaEmoji + '</div><div style="font-weight:800;">Nenhum sonho ainda</div><div style="font-size:12px;opacity:0.75;margin-top:4px;">Toque no + para criar seu primeiro sonho!</div></div>'
+            : lista.map(function (m) {
+              const atual = Number(m.valorAtual) || 0;
+              const alvo = Math.max(1, Number(m.valorAlvo) || 1);
+              const pct = Math.min(100, (atual / alvo) * 100);
+              const etapas = 8;
+              const cheias = Math.round((pct / 100) * etapas);
+              let trilha = '';
+              for (let i = 0; i < etapas; i++) {
+                trilha += '<span style="font-size:16px;opacity:' + (i < cheias ? '1' : '0.22') + ';">' + (i < cheias ? t.metaEmoji : '○') + '</span>';
+              }
+              return '<div class="super-card">' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+                '<div style="font-size:16px;font-weight:900;">' + t.metaEmoji + ' ' + esc(m.nome) + '</div>' +
+                '<span class="papel-pill" style="background:var(--inf-suave);color:var(--inf-acento);">' + pct.toFixed(0) + '%</span>' +
+                '</div>' +
+                '<div style="font-size:12px;opacity:0.78;margin-top:3px;">' + fmtBRL(atual) + ' de ' + fmtBRL(alvo) + '</div>' +
+                '<div class="inf-visual-meta">' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;">' + trilha + '</div>' +
+                '<div class="barra-meta-unica" style="margin-top:8px;"><div class="barra-meta-fill" style="width:' + pct + '%;background:linear-gradient(90deg,var(--inf-acento),var(--inf-acento-2));"></div></div>' +
+                '</div>' +
+                '<div style="display:flex;gap:8px;margin-top:10px;">' +
+                '<button type="button" class="btn-acao-primario" style="margin-top:0;flex:1;padding:10px;background:var(--inf-acento);" onclick="window.abrirAporteMeta(\'' + m.id + '\')">+ Guardar moedas</button>' +
+                '</div></div>';
+            }).join(''));
+      }
+      function renderInfTarefas() {
+        const sec = document.getElementById('painel-inf-tarefas');
+        const p = obterPerfilAtivo();
+        if (!sec || !p) return;
+        const temaInfo = obterTemaInfantil(p);
+        const t = temaInfo.dados;
+        const isMissao = (temaInfo.chave === 'aventura' || temaInfo.chave === 'gamer' || temaInfo.chave === 'fantasia');
+        const tarefas = estado.tarefasInfantis.filter(function (x) { return x.perfilId === p.id; });
+        const feitasDesafios = estado.desafiosInfantis[p.id] || {};
+        sec.innerHTML =
+          '<div class="aba-cabecalho">' +
+          '<div class="aba-kicker"><span>' + t.icone + '</span><span>' + (isMissao ? 'MISSÕES & DESAFIOS' : 'TAREFAS & DESAFIOS') + '</span></div>' +
+          '<h1 class="aba-titulo-grande">Complete e ganhe<span class="aba-titulo-destaque">estrelas e mesada</span></h1>' +
+          '</div>' +
+          '<div class="super-card">' +
+          '<div style="font-weight:800;margin-bottom:8px;">' + (isMissao ? '🏆 Missões definidas pelo ADM' : '✅ Tarefas definidas pelo ADM') + '</div>' +
+          (tarefas.length === 0
+            ? '<div style="font-size:12px;opacity:0.75;">Nenhuma tarefa ainda. O responsável (ADM) pode adicionar em ⚙️ Configurações → Tarefas e aprovações (ADM).</div>'
+            : tarefas.map(function (tf) {
+              const badge = tf.status === 'aprovada'
+                ? '<span style="color:#10b981;font-weight:800;font-size:11px;">✅ Aprovada</span>'
+                : (tf.status === 'aguardando'
+                  ? '<span style="color:#d97706;font-weight:800;font-size:11px;">⏳ Aguardando ADM</span>'
+                  : '<button type="button" onclick="window.marcarTarefaInfFeita(\'' + tf.id + '\')" style="background:var(--inf-acento);color:#fff;border:none;border-radius:10px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer;">Marcar como feita</button>');
+              return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid rgba(148,163,184,0.18);">' +
+                '<div><div style="font-weight:800;font-size:14px;">' + esc(tf.titulo) + '</div><div style="font-size:11px;opacity:0.75;">Prêmio: ' + fmtBRL(tf.valor || 0) + ' • ⭐ +' + (tf.estrelas || 1) + '</div></div>' +
+                badge + '</div>';
+            }).join('')) +
+          '</div>' +
+          '<div class="super-card">' +
+          '<div style="font-weight:800;margin-bottom:8px;">✨ Desafios do tema ' + t.nome + '</div>' +
+          t.desafios.map(function (d) {
+            const feito = !!feitasDesafios[d.id];
+            return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid rgba(148,163,184,0.18);">' +
+              '<div><div style="font-weight:800;font-size:14px;">' + esc(d.titulo) + '</div><div style="font-size:11px;opacity:0.75;">' + esc(d.desc) + ' • ⭐ +' + d.estrelas + '</div></div>' +
+              (feito
+                ? '<span style="color:#10b981;font-weight:800;font-size:12px;">Concluído!</span>'
+                : '<button type="button" onclick="window.concluirDesafioInf(\'' + d.id + '\',' + d.estrelas + ')" style="background:var(--inf-suave);color:var(--inf-acento);border:none;border-radius:10px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer;">Concluir</button>') +
+              '</div>';
+          }).join('') +
+          '</div>';
+      }
+      window.marcarTarefaInfFeita = function (id) {
         const tf = estado.tarefasInfantis.find(function (x) { return x.id === id; });
-        if (!tf) return;
-        tf.concluida = true;
+        if (!tf || tf.status !== 'pendente') return;
+        tf.status = 'aguardando';
         persistirTudo();
-        renderModoInfantil();
-        mostrarToast('🎉 Missão concluída! Peça para o ADM aprovar.');
+        renderInfTarefas();
+        mostrarToast('Enviado para aprovação do ADM!');
       };
-      window.concluirDesafioInfantil = function (desafioId, estrelas) {
+      window.concluirDesafioInf = function (id, estrelas) {
         const p = obterPerfilAtivo();
         if (!p) return;
         if (!estado.desafiosInfantis[p.id]) estado.desafiosInfantis[p.id] = {};
-        if (estado.desafiosInfantis[p.id][desafioId]) return;
-        estado.desafiosInfantis[p.id][desafioId] = true;
-        estado.estrelasInfantis[p.id] = (Number(estado.estrelasInfantis[p.id]) || 0) + estrelas;
+        if (estado.desafiosInfantis[p.id][id]) return;
+        estado.desafiosInfantis[p.id][id] = true;
+        somarEstrelasPerfil(p.id, estrelas);
         persistirTudo();
-        renderModoInfantil();
-        mostrarToast('⭐ Desafio concluído! +' + estrelas + ' estrelas!');
+        renderInfTarefas();
+        mostrarToast('Parabéns! Você ganhou +' + estrelas + ' estrela(s)!');
       };
-      window.responderQuizInfantil = function (qId, correta) {
+      const TRILHA_DIARIA_MODULOS = [
+        { dia: 1, titulo: 'O que é dinheiro?', licao: 'Dinheiro é o que usamos para trocar por coisas que precisamos ou queremos.', desafio: 'Observe 2 preços diferentes em casa ou no mercado hoje.', q: QUIZ_INFANTIL_BASICO[0] },
+        { dia: 2, titulo: 'Necessidade x Vontade', licao: 'Necessidade é o essencial (comida, escola). Vontade é o que gostamos, mas podemos esperar.', desafio: 'Escolha 1 coisa que é vontade e espere antes de pedir.', q: QUIZ_INFANTIL_BASICO[1] },
+        { dia: 3, titulo: 'O poder de guardar', licao: 'Guardar um pouquinho da mesada ajuda a realizar sonhos grandes sem pressa.', desafio: 'Coloque qualquer valor no seu sonho da aba Meus Sonhos.', q: QUIZ_INFANTIL_BASICO[2] }
+      ];
+      function obterProgressoTrilhaInf(pid) {
+        if (!estado.trilhaDiariaInf[pid]) {
+          estado.trilhaDiariaInf[pid] = { liberadoAte: 1, concluidos: {}, ultimaDataConcluida: '' };
+        }
+        return estado.trilhaDiariaInf[pid];
+      }
+      function renderInfAprender() {
+        const sec = document.getElementById('painel-inf-aprender');
+        const p = obterPerfilAtivo();
+        if (!sec || !p) return;
+        const t = obterTemaInfantil(p).dados;
+        const prog = obterProgressoTrilhaInf(p.id);
+        const hoje = hojeISO();
+        const jaFezHoje = prog.ultimaDataConcluida === hoje;
+        let idxAtual = TRILHA_DIARIA_MODULOS.findIndex(function (m) { return !prog.concluidos[m.dia]; });
+        if (idxAtual === -1) idxAtual = TRILHA_DIARIA_MODULOS.length - 1;
+        const modAtual = TRILHA_DIARIA_MODULOS[idxAtual];
+        const concluiuTodos = Object.keys(prog.concluidos).length >= TRILHA_DIARIA_MODULOS.length;
+        const podeFazerAtual = !concluiuTodos && modAtual.dia <= prog.liberadoAte && !jaFezHoje;
+        const mapaHTML = TRILHA_DIARIA_MODULOS.map(function (m) {
+          const feita = !!prog.concluidos[m.dia];
+          const atual = !feita && m.dia === modAtual.dia;
+          return '<div class="trilha-no ' + (atual ? 'atual ' : '') + (!feita && !atual ? 'bloqueada' : '') + '">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+            '<div style="font-weight:900;font-size:14px;">' + (feita ? '✅ ' : (atual ? '🔥 ' : '🔒 ')) + 'Dia ' + m.dia + ' • ' + esc(m.titulo) + '</div>' +
+            '<span class="papel-pill" style="' + (feita ? 'background:#dcfce7;color:#166534;' : (atual ? 'background:var(--inf-suave);color:var(--inf-acento);' : '')) + '">' + (feita ? 'Concluído' : (atual ? 'Atual' : 'Bloqueado')) + '</span>' +
+            '</div>' +
+            (atual
+              ? '<div style="font-size:12px;opacity:0.85;margin-top:6px;line-height:1.45;">' + esc(m.licao) + '</div>' +
+                '<div style="font-size:12px;font-weight:700;color:var(--inf-acento);margin-top:6px;">Desafio do dia: ' + esc(m.desafio) + '</div>' +
+                (podeFazerAtual
+                  ? '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(148,163,184,0.35);">' +
+                    '<div style="font-size:12px;font-weight:800;margin-bottom:6px;">Quiz rápido: ' + esc(m.q.p) + '</div>' +
+                    m.q.op.map(function (opTxt, idxOp) {
+                      return '<button type="button" class="btn-acao-secundario" style="margin-top:5px;padding:8px;font-size:12px;text-align:left;" onclick="window.responderQuizTrilha(' + m.dia + ',' + idxOp + ')">' + esc(opTxt) + '</button>';
+                    }).join('') +
+                    '</div>'
+                  : '<div style="font-size:12px;font-weight:800;color:#d97706;margin-top:8px;">⏳ Você já completou o dia de hoje! Volte amanhã para a próxima lição.</div>')
+              : '') +
+            '</div>';
+        }).join('');
+        sec.innerHTML =
+          '<div class="aba-cabecalho">' +
+          '<div class="aba-kicker"><span>🧠</span><span>TRILHAS DE APRENDIZAGEM • DIA A DIA</span></div>' +
+          '<h1 class="aba-titulo-grande">Aprender um pouquinho<span class="aba-titulo-destaque">todos os dias</span></h1>' +
+          '</div>' +
+          '<div class="super-card" style="background:var(--inf-suave);border-color:var(--inf-acento);">' +
+          '<div style="font-size:11px;font-weight:800;color:var(--inf-acento);text-transform:uppercase;">' + t.icone + ' Dica do tema ' + t.nome + '</div>' +
+          '<div style="font-size:13px;font-weight:700;margin-top:4px;">' + esc(t.pilula) + '</div>' +
+          '</div>' +
+          '<div class="super-card">' +
+          '<div style="font-weight:800;margin-bottom:10px;">🗺️ Seu caminho diário</div>' +
+          mapaHTML +
+          '</div>';
+      }
+      window.responderQuizTrilha = function (dia, idxOp) {
         const p = obterPerfilAtivo();
         if (!p) return;
-        const hoje = hojeISO();
-        if (!estado.trilhaDiariaInf[p.id]) {
-          estado.trilhaDiariaInf[p.id] = { ultimoDia: '', respondidas: {} };
+        const mod = TRILHA_DIARIA_MODULOS.find(function (m) { return m.dia === dia; });
+        if (!mod) return;
+        const prog = obterProgressoTrilhaInf(p.id);
+        if (idxOp === mod.q.cert) {
+          prog.concluidos[dia] = true;
+          prog.ultimaDataConcluida = hojeISO();
+          prog.liberadoAte = Math.max(prog.liberadoAte, dia + 1);
+          somarEstrelasPerfil(p.id, 3);
+          persistirTudo();
+          renderInfAprender();
+          mostrarToast('Mandou bem! +3 estrelas • ' + mod.q.explic);
+        } else {
+          mostrarToast('Quase! ' + mod.q.explic);
         }
-        const reg = estado.trilhaDiariaInf[p.id];
-        if (reg.ultimoDia === hoje) {
-          mostrarToast('Você já respondeu a pergunta de hoje! Volte amanhã.');
-          return;
-        }
-        if (!correta) {
-          mostrarToast('Quase! Pense no que ajuda seus sonhos a crescerem.');
-          return;
-        }
-        reg.ultimoDia = hoje;
-        reg.respondidas[qId] = true;
-        if (!estado.quizInfantil[p.id]) estado.quizInfantil[p.id] = {};
-        estado.quizInfantil[p.id][qId] = true;
-        estado.estrelasInfantis[p.id] = (Number(estado.estrelasInfantis[p.id]) || 0) + 1;
-        persistirTudo();
-        renderModoInfantil();
-        mostrarToast('🧠 Boa escolha! +1 ⭐ • Próxima pergunta amanhã!');
       };
       window.abrirModalTarefasAdm = function () {
-        const infantis = estado.perfis.filter(function (p) { return p.papel === 'INFANTIL'; });
-        const opPerfis = infantis.map(function (p) { return '<option value="' + p.id + '">' + esc(p.nome) + '</option>'; }).join('');
-        const pendentes = estado.tarefasInfantis.filter(function (tf) { return tf.concluida && !tf.aprovada; });
-        let html = '<div style="font-size:13px;font-weight:800;margin-bottom:6px;">Criar nova missão na trilha (ADM)</div>' +
-          (infantis.length === 0
-            ? '<div style="font-size:12px;opacity:0.75;">Crie um perfil INFANTIL primeiro.</div>'
-            : '<label class="campo-lbl">Para qual criança?</label><select id="adm-tf-perfil" class="campo-select">' + opPerfis + '</select>' +
-              '<label class="campo-lbl">Missão</label><input type="text" id="adm-tf-titulo" class="campo-input" placeholder="Ex: Arrumar a cama, Ler 15 min..." />' +
-              '<label class="campo-lbl">Recompensa (R$)</label><input type="number" id="adm-tf-val" class="campo-input" step="0.01" value="5.00" />' +
-              '<button type="button" class="btn-acao-primario" onclick="window.salvarTarefaAdm()">+ Criar missão</button>');
-        html += '<hr style="margin:14px 0;border:none;border-top:1px solid #e2e8f0;" />';
-        html += '<div style="font-size:13px;font-weight:800;margin-bottom:6px;">Aprovar missões concluídas (' + pendentes.length + ')</div>';
-        if (pendentes.length === 0) {
-          html += '<div style="font-size:12px;opacity:0.75;">Nenhuma missão aguardando aprovação.</div>';
-        } else {
-          html += pendentes.map(function (tf) {
-            return '<div class="super-card" style="padding:10px 12px;margin-bottom:8px;">' +
-              '<div style="font-weight:800;font-size:13px;">' + esc(tf.titulo) + ' (' + fmtBRL(tf.valor) + ')</div>' +
-              '<button type="button" class="btn-acao-primario" style="margin-top:8px;padding:8px;font-size:12px;" onclick="window.aprovarTarefaAdm(\'' + tf.id + '\')">✓ Aprovar e creditar na mesada</button>' +
-              '</div>';
-          }).join('');
+        const filhos = estado.perfis.filter(function (x) { return x.papel === 'INFANTIL'; });
+        const pendentes = estado.tarefasInfantis.filter(function (tf) { return tf.status === 'aguardando'; });
+        const opFilhos = filhos.map(function (f) { return '<option value="' + f.id + '">' + esc(f.nome) + '</option>'; }).join('');
+        let html = '';
+        if (pendentes.length > 0) {
+          html += '<div class="super-card" style="border-color:#f59e0b;padding:12px;">' +
+            '<div style="font-weight:800;font-size:13px;margin-bottom:6px;">⏳ Aprovações pendentes</div>' +
+            pendentes.map(function (tf) {
+              const filho = estado.perfis.find(function (x) { return x.id === tf.perfilId; });
+              return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(148,163,184,0.18);">' +
+                '<div style="font-size:12px;"><strong>' + esc(tf.titulo) + '</strong> (' + esc(filho ? filho.nome : 'Filho') + ')<br/>' + fmtBRL(tf.valor || 0) + ' • ⭐ +' + (tf.estrelas || 1) + '</div>' +
+                '<button type="button" onclick="window.aprovarTarefaInf(\'' + tf.id + '\')" style="background:#10b981;color:#fff;border:none;border-radius:10px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer;">Aprovar</button>' +
+                '</div>';
+            }).join('') +
+            '</div>';
         }
-        document.getElementById('modal-geral-titulo').textContent = '🌟 Trilhas de Missão (ADM)';
+        if (filhos.length === 0) {
+          html += '<div style="font-size:13px;opacity:0.8;">Crie primeiro um perfil do tipo <strong>INFANTIL</strong> para cadastrar tarefas e recompensas.</div>';
+        } else {
+          html += '<label class="campo-lbl">Perfil infantil</label><select id="tadm-filho" class="campo-select">' + opFilhos + '</select>' +
+            '<label class="campo-lbl">Tarefa</label><input type="text" id="tadm-titulo" class="campo-input" placeholder="Ex: Arrumar a cama, Ler 10 min..." />' +
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
+            '<div><label class="campo-lbl">Valor (R$)</label><input type="number" id="tadm-valor" class="campo-input" step="0.01" value="5" /></div>' +
+            '<div><label class="campo-lbl">Estrelas</label><input type="number" id="tadm-estrelas" class="campo-input" min="1" value="2" /></div>' +
+            '</div>' +
+            '<button type="button" class="btn-acao-primario" onclick="window.criarTarefaAdm()">+ Adicionar Tarefa</button>';
+        }
+        document.getElementById('modal-geral-titulo').textContent = '🌟 Tarefas e Aprovações (ADM)';
         document.getElementById('modal-geral-corpo').innerHTML = html;
         window.abrirModal('modal-geral');
       };
-      window.salvarTarefaAdm = function () {
-        const perfilId = document.getElementById('adm-tf-perfil').value;
-        const titulo = (document.getElementById('adm-tf-titulo').value || '').trim();
-        const valor = parseFloat(document.getElementById('adm-tf-val').value) || 0;
-        if (!titulo || valor <= 0) { mostrarToast('Preencha missão e valor'); return; }
-        estado.tarefasInfantis.push({ id: novoId(), perfilId: perfilId, titulo: titulo, valor: valor, concluida: false, aprovada: false });
+      window.criarTarefaAdm = function () {
+        const pid = document.getElementById('tadm-filho').value;
+        const titulo = (document.getElementById('tadm-titulo').value || '').trim();
+        const valor = parseFloat(document.getElementById('tadm-valor').value) || 0;
+        const estrelas = Math.max(1, parseInt(document.getElementById('tadm-estrelas').value, 10) || 1);
+        if (!titulo) { mostrarToast('Digite o nome da tarefa'); return; }
+        estado.tarefasInfantis.push({ id: novoId(), perfilId: pid, titulo: titulo, valor: valor, estrelas: estrelas, status: 'pendente' });
         persistirTudo();
         window.abrirModalTarefasAdm();
-        renderModoInfantil();
-        mostrarToast('✅ Missão adicionada à trilha!');
+        mostrarToast('Tarefa adicionada!');
       };
-      window.aprovarTarefaAdm = function (id) {
+      window.aprovarTarefaInf = function (id) {
         const tf = estado.tarefasInfantis.find(function (x) { return x.id === id; });
-        if (!tf || tf.aprovada) return;
-        tf.aprovada = true;
-        const w = obterCarteiraAlvo(tf.perfilId);
-        if (w) w.saldo = (Number(w.saldo) || 0) + (Number(tf.valor) || 0);
-        persistirTudo();
-        window.abrirModalTarefasAdm();
-        renderTudo();
-        mostrarToast('✅ Recompensa creditada na mesada!');
-      };
-      /* ==================== INICIALIZAÇÃO E FAB ==================== */
-      function aplicarModoPerfil() {
-        const infantil = ehPerfilInfantil();
-        const barraAdulta = document.getElementById('barra-abas');
-        const barraInf = document.getElementById('barra-abas-infantil');
-        document.body.classList.toggle('modo-infantil', infantil);
-        ['criativo', 'negocios', 'aventura', 'gamer', 'fantasia'].forEach(function (k) {
-          document.body.classList.remove('infantil-' + k);
-        });
-        if (infantil) {
-          const p = obterPerfilAtivo();
-          const tema = obterTemaInfantil(p);
-          document.body.classList.add('infantil-' + tema.chave);
-          const rotulos = obterRotulosAbasInfantil(tema.chave);
-          const abaPenultima = document.getElementById('aba-inf-penultima');
-          const abaUltima = document.getElementById('aba-inf-ultima');
-          if (abaPenultima) abaPenultima.textContent = rotulos.penultima;
-          if (abaUltima) abaUltima.textContent = rotulos.ultima;
-          if (barraAdulta) barraAdulta.style.display = 'none';
-          if (barraInf) barraInf.style.display = 'flex';
-          window.trocarAbaInfantil(estado.abaInfantilAtiva || 'inf-mesada');
-        } else {
-          if (barraAdulta) barraAdulta.style.display = 'flex';
-          if (barraInf) barraInf.style.display = 'none';
-          window.trocarAba(estado.abaAtiva || 'resumo');
+        if (!tf || tf.status === 'aprovada') return;
+        tf.status = 'aprovada';
+        somarEstrelasPerfil(tf.perfilId, tf.estrelas || 1);
+        if ((Number(tf.valor) || 0) > 0) {
+          const w = obterCarteiraAlvo(tf.perfilId);
+          const wId = w ? w.id : '';
+          estado.rendas.push({ id: novoId(), perfilId: tf.perfilId, descricao: 'Tarefa: ' + tf.titulo, valor: Number(tf.valor), categoria: 'Mesada', carteiraId: wId, data: hojeISO() });
+          ajustarSaldoCarteira(tf.perfilId, Number(tf.valor), wId);
         }
+        persistirTudo();
+        renderTudo();
+        window.abrirModalTarefasAdm();
+        mostrarToast('Tarefa aprovada e recompensa paga!');
+      };
+      function renderAbaInfantilAtual() {
+        const aba = estado.abaInfantilAtiva || 'inf-mesada';
+        if (aba === 'inf-mesada') renderInfMesada();
+        else if (aba === 'inf-sonhos') renderInfSonhos();
+        else if (aba === 'inf-tarefas') renderInfTarefas();
+        else if (aba === 'inf-aprender') renderInfAprender();
       }
+      /* ==================== BOTÃO FLUTUANTE (+) ==================== */
       window.acaoFabPrincipal = function () {
         if (!obterPerfilAtivo()) {
           window.abrirNovoPerfil();
           return;
         }
         if (ehPerfilInfantil()) {
-          if (estado.abaInfantilAtiva === 'inf-sonhos') {
-            window.abrirModalNovaMeta();
-          } else if (estado.abaInfantilAtiva === 'inf-tarefas') {
-            window.abrirModalTarefasAdm();
-          } else {
-            window.abrirModalNovoLancamento('gasto');
-          }
+          if (estado.abaInfantilAtiva === 'inf-sonhos') window.abrirModalNovaMeta();
+          else if (estado.abaInfantilAtiva === 'inf-tarefas') window.abrirModalTarefasAdm();
+          else window.abrirMovInfantil('renda');
           return;
         }
-        switch (estado.abaAtiva) {
-          case 'resumo': window.abrirModalNovoLancamento('gasto'); break;
-          case 'lancamentos': window.abrirModalNovoLancamento('gasto'); break;
-          case 'metas': window.abrirModalNovaMeta(); break;
-          case 'investimentos': window.abrirModalNovoInvestimento(); break;
-          case 'orcamento': window.abrirModalNovoOrcamento(); break;
-          case 'cartoes': window.abrirModalNovoCartao(); break;
-          case 'dividas': window.abrirModalNovaDivida(); break;
-          case 'compartilhada': window.abrirModalNovaCompartilhada(); break;
-          default: window.abrirModalNovoLancamento('gasto');
-        }
+        const aba = estado.abaAtiva;
+        if (aba === 'metas') window.abrirModalNovaMeta();
+        else if (aba === 'investimentos') window.abrirModalNovoInvestimento();
+        else if (aba === 'orcamento') window.abrirModalNovoOrcamento();
+        else if (aba === 'cartoes') window.abrirModalNovoCartao();
+        else if (aba === 'dividas') window.abrirModalNovaDivida();
+        else if (aba === 'compartilhada') window.abrirModalNovaCompartilhada();
+        else window.abrirModalNovoLancamento('gasto');
       };
       function renderAbaAtual() {
         if (ehPerfilInfantil()) {
-          renderModoInfantil();
+          document.querySelectorAll('#barra-abas-infantil .aba-pill').forEach(function (btn) {
+            btn.classList.toggle('ativa', btn.dataset.abaInf === estado.abaInfantilAtiva);
+          });
+          document.querySelectorAll('.painel-aba').forEach(function (sec) {
+            sec.classList.toggle('ativo', sec.id === 'painel-' + estado.abaInfantilAtiva);
+          });
+          renderAbaInfantilAtual();
           return;
         }
-        switch (estado.abaAtiva) {
-          case 'resumo': renderResumo(); break;
-          case 'lancamentos': renderLancamentos(); break;
-          case 'metas': renderMetas(); break;
-          case 'investimentos': renderInvestimentos(); break;
-          case 'orcamento': renderOrcamento(); break;
-          case 'cartoes': renderCartoes(); break;
-          case 'dividas': renderDividas(); break;
-          case 'compartilhada': renderCompartilhada(); break;
-          default: renderResumo();
-        }
+        document.querySelectorAll('#barra-abas .aba-pill').forEach(function (btn) {
+          btn.classList.toggle('ativa', btn.dataset.aba === estado.abaAtiva);
+        });
+        document.querySelectorAll('.painel-aba').forEach(function (sec) {
+          sec.classList.toggle('ativo', sec.id === 'painel-' + estado.abaAtiva);
+        });
+        const aba = estado.abaAtiva;
+        if (aba === 'resumo') renderResumo();
+        else if (aba === 'lancamentos') renderLancamentos();
+        else if (aba === 'metas') renderMetas();
+        else if (aba === 'investimentos') renderInvestimentos();
+        else if (aba === 'orcamento') renderOrcamento();
+        else if (aba === 'cartoes') renderCartoes();
+        else if (aba === 'dividas') renderDividas();
+        else if (aba === 'compartilhada') renderCompartilhada();
       }
       function renderTudo() {
+        aplicarModoInfantilUI();
         renderTopo();
-        aplicarModoPerfil();
+        renderAbaAtual();
       }
       if (lerJSON(CHAVES.temaEscuro, false)) {
         document.body.classList.add('tema-escuro');
